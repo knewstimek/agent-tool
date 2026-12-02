@@ -8,12 +8,12 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.41.5
 	github.com/go-sql-driver/mysql v1.9.3
 	github.com/google/go-dap v0.12.0
-	github.com/google/jsonschema-go v0.4.2
+	github.com/google/jsonschema-go v0.4.3
 	github.com/kayrus/putty v1.0.5
 	github.com/knewstimek/gopdb v0.1.3
 	github.com/knewstimek/gosleigh v0.1.19
 	github.com/miekg/dns v1.1.72
-	github.com/modelcontextprotocol/go-sdk v1.5.0
+	github.com/modelcontextprotocol/go-sdk v1.6.0
 	github.com/pkg/sftp v1.13.10
 	github.com/pmezard/go-difflib v1.0.0
 	github.com/redis/go-redis/v9 v9.18.0
