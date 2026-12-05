@@ -59,7 +59,16 @@ func TestWaitOpenRetainsDistinctProcessHandles(t *testing.T) {
 		}
 		addresses[cmd.Process.Pid] = strings.TrimSpace(line)
 	}
-	sessions, err := watchNewProcesses(context.Background(), ctx, path, baseline, 2)
+	shortCtx, stop := context.WithTimeout(ctx, 40*time.Millisecond)
+	early, earlyErr := watchNewProcesses(ctx, shortCtx, path, baseline, time.Second, 2)
+	stop()
+	for _, session := range early {
+		t.Cleanup(func() { _ = pool.remove(session.id) })
+	}
+	if earlyErr == nil || len(early) != 0 {
+		t.Fatalf("opened %d sessions before the first poll: %v", len(early), earlyErr)
+	}
+	sessions, err := watchNewProcesses(context.Background(), ctx, path, baseline, 5*time.Millisecond, 2)
 	for _, session := range sessions {
 		t.Cleanup(func() { _ = pool.remove(session.id) })
 	}

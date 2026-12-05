@@ -12,7 +12,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func waitOpen(parent context.Context, path string, timeout time.Duration, count int) ([]*scanSession, error) {
+func waitOpen(parent context.Context, path string, timeout, interval time.Duration, count int) ([]*scanSession, error) {
 	if !filepath.IsAbs(path) {
 		return nil, fmt.Errorf("process_path must be an absolute executable path")
 	}
@@ -25,12 +25,12 @@ func waitOpen(parent context.Context, path string, timeout time.Duration, count 
 	if err != nil {
 		return nil, err
 	}
-	return watchNewProcesses(parent, ctx, path, baseline, count)
+	return watchNewProcesses(parent, ctx, path, baseline, interval, count)
 }
 
-func watchNewProcesses(parent, ctx context.Context, path string, baseline map[uint32]bool, count int) ([]*scanSession, error) {
+func watchNewProcesses(parent, ctx context.Context, path string, baseline map[uint32]bool, interval time.Duration, count int) ([]*scanSession, error) {
 	name := filepath.Base(path)
-	ticker := time.NewTicker(20 * time.Millisecond)
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	var sessions []*scanSession
 	handled := make(map[uint32]bool)

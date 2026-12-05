@@ -1032,8 +1032,9 @@ Windows and Linux. macOS is not supported.
 ## Operations
 
 ### wait_open - Wait for new process instances (Windows)
-  memtool(operation="wait_open", process_path="C:\\Apps\\Example.exe", timeout_sec=30, max_matches=2)
+  memtool(operation="wait_open", process_path="C:\\Apps\\Example.exe", timeout_sec=30, max_matches=2, poll_interval_ms=5)
   Watches new instances by full executable path. Skips PIDs with a retained memtool handle.
+  poll_interval_ms accepts 1-1000 (default 20). Shorter intervals increase polling cost.
   Returns PID and session_id for each opened read-only handle. Default max_matches=1.
   If the deadline arrives first, returns any opened sessions or an error if none opened.
   Use the session_id with read, read_chain, info, or close. Close when finished.

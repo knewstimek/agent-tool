@@ -634,6 +634,8 @@ agent-tool includes a `agent_tool_help` tool that agents can call for usage guid
 
 Available topics: `overview`, `encoding`, `indentation`, `tools`, `debug`, `analyze`, `memtool`, `wintool`, `codegraph`, `troubleshooting`
 
+See the `memtool` help topic for `wait_open`, which watches for new Windows processes with a configurable polling interval.
+
 The two large references, `tools` and `analyze`, return a short index (about 1k tokens) instead of the whole text. One part is requested as `topic/section`, several with commas:
 
 ```json

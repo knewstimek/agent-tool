@@ -26,31 +26,32 @@ type MemtoolInput struct {
 	CountInt      int  `json:"-"`
 	ForceDACLBool bool `json:"-"`
 
-	Operation     string      `json:"operation" jsonschema:"Operation: wait_open, regions, search, filter, read, read_chain, write, disasm, info, close, undo, struct_search, pointer_scan, diff,required"`
-	PID           interface{} `json:"pid,omitempty" jsonschema:"Target process ID (for regions, search, read, write, disasm, struct_search, pointer_scan, diff)"`
-	SessionID     string      `json:"session_id,omitempty" jsonschema:"Session ID from wait_open (read, read_chain, info, close) or a scan (filter, info, close, undo, diff)"`
-	ProcessPath   string      `json:"process_path,omitempty" jsonschema:"wait_open (Windows): absolute executable path to watch"`
-	TimeoutSec    interface{} `json:"timeout_sec,omitempty" jsonschema:"wait_open: timeout in seconds (default 30, max 300)"`
-	MaxMatches    interface{} `json:"max_matches,omitempty" jsonschema:"wait_open: return after opening this many new PIDs or at timeout (default 1, max 32)"`
-	ValueType     string      `json:"value_type,omitempty" jsonschema:"Value type: int8/16/32/64, uint8/16/32/64, float32/64, string, utf16, bytes"`
-	Value         string      `json:"value,omitempty" jsonschema:"Search/write value (number for numeric types, text for string/utf16, hex bytes like '4D 5A 90' for bytes). Omit for unknown initial value scan."`
-	Endian        string      `json:"endian,omitempty" jsonschema:"Byte order: little (default) or big"`
-	FilterType    string      `json:"filter_type,omitempty" jsonschema:"Filter: exact, changed, unchanged, increased, decreased"`
-	Address       string      `json:"address,omitempty" jsonschema:"Hex address (e.g. '0x7FF6A1B20000') for read/write/disasm/pointer_scan"`
-	Length        interface{} `json:"length,omitempty" jsonschema:"Bytes to read/disasm (default 256 for read, 64 for disasm, max 4096)"`
-	Protection    string      `json:"protection,omitempty" jsonschema:"Filter by protection: r, rw, rx"`
-	MaxResults    interface{} `json:"max_results,omitempty" jsonschema:"Max results to display (default 100, max 1000)"`
-	StructPattern string      `json:"struct_pattern,omitempty" jsonschema:"JSON array for struct search: [{offset:0,type:'int32',value:'100'},{offset:4,type:'int32',value:'50'}]"`
-	MaxDepth      interface{} `json:"max_depth,omitempty" jsonschema:"Pointer scan max chain depth (default 3, max 5)"`
-	MaxOffset     interface{} `json:"max_offset,omitempty" jsonschema:"Pointer scan max offset from target (default 0x1000)"`
-	Arch          string      `json:"arch,omitempty" jsonschema:"CPU architecture for disasm: x86 (default) or arm"`
-	Mode          interface{} `json:"mode,omitempty" jsonschema:"CPU mode for disasm: 32 or 64 (default)"`
-	Count         interface{} `json:"count,omitempty" jsonschema:"Number of instructions to disassemble (default 50, max 200)"`
-	ShowBytes     interface{} `json:"show_bytes,omitempty" jsonschema:"disasm: add each instruction's hex encoding column (for patching/signatures). Default false to save tokens"`
-	ForceDACL     interface{} `json:"force_dacl,omitempty" jsonschema:"Windows only. If a normal OpenProcess is denied, temporarily rewrite the target's DACL to gain access, then restore it. Works only for SAME-USER targets that hardened their own DACL; cannot bypass higher-integrity, other-user, or PPL/anti-cheat targets. Invasive -- opt-in, default false."`
-	Chains        string      `json:"chains,omitempty" jsonschema:"read_chain: JSON array of pointer chains to resolve in ONE call. Each: {base:'0x..' (hex), offsets:['0x10','0x8','0x0'] (signed hex/dec, CE order), type:'int32' (omit for hex dump), label:'hp' (optional), length:N (for string/bytes)}. Batches many chains so you avoid one call per pointer level."`
-	Offsets       string      `json:"offsets,omitempty" jsonschema:"read_chain single-chain form: offsets for one chain given via address+offsets+value_type. JSON array or comma/space separated hex (e.g. '0x10, 0x8, 0x0'). Signed offsets allowed."`
-	PtrSize       interface{} `json:"ptr_size,omitempty" jsonschema:"read_chain pointer size in bytes: 8 (64-bit, default) or 4 (32-bit process). Set 4 when the target is a 32-bit process or chains resolve to garbage."`
+	Operation      string      `json:"operation" jsonschema:"Operation: wait_open, regions, search, filter, read, read_chain, write, disasm, info, close, undo, struct_search, pointer_scan, diff,required"`
+	PID            interface{} `json:"pid,omitempty" jsonschema:"Target process ID (for regions, search, read, write, disasm, struct_search, pointer_scan, diff)"`
+	SessionID      string      `json:"session_id,omitempty" jsonschema:"Session ID from wait_open (read, read_chain, info, close) or a scan (filter, info, close, undo, diff)"`
+	ProcessPath    string      `json:"process_path,omitempty" jsonschema:"wait_open (Windows): absolute executable path to watch"`
+	TimeoutSec     interface{} `json:"timeout_sec,omitempty" jsonschema:"wait_open: timeout in seconds (default 30, max 300)"`
+	PollIntervalMS interface{} `json:"poll_interval_ms,omitempty" jsonschema:"wait_open: process polling interval in milliseconds (1-1000, default 20)"`
+	MaxMatches     interface{} `json:"max_matches,omitempty" jsonschema:"wait_open: return after opening this many new PIDs or at timeout (default 1, max 32)"`
+	ValueType      string      `json:"value_type,omitempty" jsonschema:"Value type: int8/16/32/64, uint8/16/32/64, float32/64, string, utf16, bytes"`
+	Value          string      `json:"value,omitempty" jsonschema:"Search/write value (number for numeric types, text for string/utf16, hex bytes like '4D 5A 90' for bytes). Omit for unknown initial value scan."`
+	Endian         string      `json:"endian,omitempty" jsonschema:"Byte order: little (default) or big"`
+	FilterType     string      `json:"filter_type,omitempty" jsonschema:"Filter: exact, changed, unchanged, increased, decreased"`
+	Address        string      `json:"address,omitempty" jsonschema:"Hex address (e.g. '0x7FF6A1B20000') for read/write/disasm/pointer_scan"`
+	Length         interface{} `json:"length,omitempty" jsonschema:"Bytes to read/disasm (default 256 for read, 64 for disasm, max 4096)"`
+	Protection     string      `json:"protection,omitempty" jsonschema:"Filter by protection: r, rw, rx"`
+	MaxResults     interface{} `json:"max_results,omitempty" jsonschema:"Max results to display (default 100, max 1000)"`
+	StructPattern  string      `json:"struct_pattern,omitempty" jsonschema:"JSON array for struct search: [{offset:0,type:'int32',value:'100'},{offset:4,type:'int32',value:'50'}]"`
+	MaxDepth       interface{} `json:"max_depth,omitempty" jsonschema:"Pointer scan max chain depth (default 3, max 5)"`
+	MaxOffset      interface{} `json:"max_offset,omitempty" jsonschema:"Pointer scan max offset from target (default 0x1000)"`
+	Arch           string      `json:"arch,omitempty" jsonschema:"CPU architecture for disasm: x86 (default) or arm"`
+	Mode           interface{} `json:"mode,omitempty" jsonschema:"CPU mode for disasm: 32 or 64 (default)"`
+	Count          interface{} `json:"count,omitempty" jsonschema:"Number of instructions to disassemble (default 50, max 200)"`
+	ShowBytes      interface{} `json:"show_bytes,omitempty" jsonschema:"disasm: add each instruction's hex encoding column (for patching/signatures). Default false to save tokens"`
+	ForceDACL      interface{} `json:"force_dacl,omitempty" jsonschema:"Windows only. If a normal OpenProcess is denied, temporarily rewrite the target's DACL to gain access, then restore it. Works only for SAME-USER targets that hardened their own DACL; cannot bypass higher-integrity, other-user, or PPL/anti-cheat targets. Invasive -- opt-in, default false."`
+	Chains         string      `json:"chains,omitempty" jsonschema:"read_chain: JSON array of pointer chains to resolve in ONE call. Each: {base:'0x..' (hex), offsets:['0x10','0x8','0x0'] (signed hex/dec, CE order), type:'int32' (omit for hex dump), label:'hp' (optional), length:N (for string/bytes)}. Batches many chains so you avoid one call per pointer level."`
+	Offsets        string      `json:"offsets,omitempty" jsonschema:"read_chain single-chain form: offsets for one chain given via address+offsets+value_type. JSON array or comma/space separated hex (e.g. '0x10, 0x8, 0x0'). Signed offsets allowed."`
+	PtrSize        interface{} `json:"ptr_size,omitempty" jsonschema:"read_chain pointer size in bytes: 8 (64-bit, default) or 4 (32-bit process). Set 4 when the target is a 32-bit process or chains resolve to garbage."`
 }
 
 // MemtoolOutput is the output structure.
@@ -813,7 +814,7 @@ func Register(server *mcp.Server) {
 CheatEngine-style workflow: search -> filter -> filter -> find exact addresses -> write.
 Windows and Linux; macOS is not supported.
 Operations: regions (list memory map), search (value scan or unknown initial value scan, creates session),
-wait_open (Windows: wait for external process starts and retain read-only handles),
+wait_open (Windows: wait for external process starts and retain read-only handles; set poll_interval_ms to tune the interval),
 filter (narrow: exact/changed/unchanged/increased/decreased), undo (restore previous filter),
 read (hex dump), read_chain (resolve base+offset pointer chains, batched), write (modify memory),
 disasm (disassemble live memory -- x86/x64/ARM/ARM64),

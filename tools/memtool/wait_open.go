@@ -21,6 +21,16 @@ func opWaitOpen(ctx context.Context, input MemtoolInput) (*mcp.CallToolResult, M
 	if !ok || timeout < 1 || timeout > 300 {
 		return errorResult("timeout_sec must be an integer from 1 to 300")
 	}
+	interval, ok := common.FlexInt(input.PollIntervalMS)
+	if input.PollIntervalMS == nil {
+		interval = 20
+	}
+	if number, numeric := input.PollIntervalMS.(float64); numeric && number != float64(interval) {
+		ok = false
+	}
+	if !ok || interval < 1 || interval > 1000 {
+		return errorResult("poll_interval_ms must be an integer from 1 to 1000")
+	}
 	count, ok := common.FlexInt(input.MaxMatches)
 	if input.MaxMatches == nil {
 		count = 1
@@ -29,7 +39,7 @@ func opWaitOpen(ctx context.Context, input MemtoolInput) (*mcp.CallToolResult, M
 		return errorResult("max_matches must be an integer from 1 to %d", maxWaitOpenSessions)
 	}
 
-	sessions, err := waitOpen(ctx, strings.TrimSpace(input.ProcessPath), time.Duration(timeout)*time.Second, count)
+	sessions, err := waitOpen(ctx, strings.TrimSpace(input.ProcessPath), time.Duration(timeout)*time.Second, time.Duration(interval)*time.Millisecond, count)
 	if len(sessions) == 0 {
 		return errorResult("%v", err)
 	}

@@ -593,6 +593,8 @@ agent-tool은 `agent_tool_help` 도구를 제공합니다. 에이전트가 인�
 
 사용 가능 토픽: `overview`, `encoding`, `indentation`, `tools`, `debug`, `analyze`, `memtool`, `wintool`, `codegraph`, `troubleshooting`
 
+Windows에서 새 프로세스를 감시하고 감시 간격을 조절하는 `wait_open` 사용법은 `memtool` 도움말을 참고하세요.
+
 분량이 큰 `tools`와 `analyze`는 전문 대신 짧은 목차(약 1k 토큰)를 돌려줍니다. 한 부분만 볼 때는 `topic/section`, 여러 개는 쉼표로 요청합니다:
 
 ```json
