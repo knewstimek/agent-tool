@@ -56,7 +56,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const Version = "v1.1.4"
+const Version = "v1.1.5"
 
 func main() {
 	args := os.Args[1:]
