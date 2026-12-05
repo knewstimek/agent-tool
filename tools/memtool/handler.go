@@ -17,36 +17,39 @@ import (
 // MemtoolInput defines parameters for all memtool operations.
 type MemtoolInput struct {
 	// Resolved int values set by Handle after FlexInt conversion.
-	PIDInt        int `json:"-"`
-	LengthInt     int `json:"-"`
-	MaxResultsInt int `json:"-"`
-	MaxDepthInt   int `json:"-"`
-	MaxOffsetInt  int `json:"-"`
-	ModeInt       int `json:"-"`
-	CountInt      int `json:"-"`
+	PIDInt        int  `json:"-"`
+	LengthInt     int  `json:"-"`
+	MaxResultsInt int  `json:"-"`
+	MaxDepthInt   int  `json:"-"`
+	MaxOffsetInt  int  `json:"-"`
+	ModeInt       int  `json:"-"`
+	CountInt      int  `json:"-"`
 	ForceDACLBool bool `json:"-"`
 
-	Operation     string `json:"operation" jsonschema:"Operation: regions, search, filter, read, write, disasm, info, close, undo, struct_search, pointer_scan, diff,required"`
+	Operation     string      `json:"operation" jsonschema:"Operation: wait_open, regions, search, filter, read, read_chain, write, disasm, info, close, undo, struct_search, pointer_scan, diff,required"`
 	PID           interface{} `json:"pid,omitempty" jsonschema:"Target process ID (for regions, search, read, write, disasm, struct_search, pointer_scan, diff)"`
-	SessionID     string `json:"session_id,omitempty" jsonschema:"Session ID from a previous search (for filter, info, close, undo, diff)"`
-	ValueType     string `json:"value_type,omitempty" jsonschema:"Value type: int8/16/32/64, uint8/16/32/64, float32/64, string, utf16, bytes"`
-	Value         string `json:"value,omitempty" jsonschema:"Search/write value (number for numeric types, text for string/utf16, hex bytes like '4D 5A 90' for bytes). Omit for unknown initial value scan."`
-	Endian        string `json:"endian,omitempty" jsonschema:"Byte order: little (default) or big"`
-	FilterType    string `json:"filter_type,omitempty" jsonschema:"Filter: exact, changed, unchanged, increased, decreased"`
-	Address       string `json:"address,omitempty" jsonschema:"Hex address (e.g. '0x7FF6A1B20000') for read/write/disasm/pointer_scan"`
+	SessionID     string      `json:"session_id,omitempty" jsonschema:"Session ID from wait_open (read, read_chain, info, close) or a scan (filter, info, close, undo, diff)"`
+	ProcessPath   string      `json:"process_path,omitempty" jsonschema:"wait_open (Windows): absolute executable path to watch"`
+	TimeoutSec    interface{} `json:"timeout_sec,omitempty" jsonschema:"wait_open: timeout in seconds (default 30, max 300)"`
+	MaxMatches    interface{} `json:"max_matches,omitempty" jsonschema:"wait_open: return after opening this many new PIDs or at timeout (default 1, max 32)"`
+	ValueType     string      `json:"value_type,omitempty" jsonschema:"Value type: int8/16/32/64, uint8/16/32/64, float32/64, string, utf16, bytes"`
+	Value         string      `json:"value,omitempty" jsonschema:"Search/write value (number for numeric types, text for string/utf16, hex bytes like '4D 5A 90' for bytes). Omit for unknown initial value scan."`
+	Endian        string      `json:"endian,omitempty" jsonschema:"Byte order: little (default) or big"`
+	FilterType    string      `json:"filter_type,omitempty" jsonschema:"Filter: exact, changed, unchanged, increased, decreased"`
+	Address       string      `json:"address,omitempty" jsonschema:"Hex address (e.g. '0x7FF6A1B20000') for read/write/disasm/pointer_scan"`
 	Length        interface{} `json:"length,omitempty" jsonschema:"Bytes to read/disasm (default 256 for read, 64 for disasm, max 4096)"`
-	Protection    string `json:"protection,omitempty" jsonschema:"Filter by protection: r, rw, rx"`
+	Protection    string      `json:"protection,omitempty" jsonschema:"Filter by protection: r, rw, rx"`
 	MaxResults    interface{} `json:"max_results,omitempty" jsonschema:"Max results to display (default 100, max 1000)"`
-	StructPattern string `json:"struct_pattern,omitempty" jsonschema:"JSON array for struct search: [{offset:0,type:'int32',value:'100'},{offset:4,type:'int32',value:'50'}]"`
+	StructPattern string      `json:"struct_pattern,omitempty" jsonschema:"JSON array for struct search: [{offset:0,type:'int32',value:'100'},{offset:4,type:'int32',value:'50'}]"`
 	MaxDepth      interface{} `json:"max_depth,omitempty" jsonschema:"Pointer scan max chain depth (default 3, max 5)"`
 	MaxOffset     interface{} `json:"max_offset,omitempty" jsonschema:"Pointer scan max offset from target (default 0x1000)"`
-	Arch          string `json:"arch,omitempty" jsonschema:"CPU architecture for disasm: x86 (default) or arm"`
+	Arch          string      `json:"arch,omitempty" jsonschema:"CPU architecture for disasm: x86 (default) or arm"`
 	Mode          interface{} `json:"mode,omitempty" jsonschema:"CPU mode for disasm: 32 or 64 (default)"`
 	Count         interface{} `json:"count,omitempty" jsonschema:"Number of instructions to disassemble (default 50, max 200)"`
 	ShowBytes     interface{} `json:"show_bytes,omitempty" jsonschema:"disasm: add each instruction's hex encoding column (for patching/signatures). Default false to save tokens"`
 	ForceDACL     interface{} `json:"force_dacl,omitempty" jsonschema:"Windows only. If a normal OpenProcess is denied, temporarily rewrite the target's DACL to gain access, then restore it. Works only for SAME-USER targets that hardened their own DACL; cannot bypass higher-integrity, other-user, or PPL/anti-cheat targets. Invasive -- opt-in, default false."`
-	Chains        string `json:"chains,omitempty" jsonschema:"read_chain: JSON array of pointer chains to resolve in ONE call. Each: {base:'0x..' (hex), offsets:['0x10','0x8','0x0'] (signed hex/dec, CE order), type:'int32' (omit for hex dump), label:'hp' (optional), length:N (for string/bytes)}. Batches many chains so you avoid one call per pointer level."`
-	Offsets       string `json:"offsets,omitempty" jsonschema:"read_chain single-chain form: offsets for one chain given via address+offsets+value_type. JSON array or comma/space separated hex (e.g. '0x10, 0x8, 0x0'). Signed offsets allowed."`
+	Chains        string      `json:"chains,omitempty" jsonschema:"read_chain: JSON array of pointer chains to resolve in ONE call. Each: {base:'0x..' (hex), offsets:['0x10','0x8','0x0'] (signed hex/dec, CE order), type:'int32' (omit for hex dump), label:'hp' (optional), length:N (for string/bytes)}. Batches many chains so you avoid one call per pointer level."`
+	Offsets       string      `json:"offsets,omitempty" jsonschema:"read_chain single-chain form: offsets for one chain given via address+offsets+value_type. JSON array or comma/space separated hex (e.g. '0x10, 0x8, 0x0'). Signed offsets allowed."`
 	PtrSize       interface{} `json:"ptr_size,omitempty" jsonschema:"read_chain pointer size in bytes: 8 (64-bit, default) or 4 (32-bit process). Set 4 when the target is a 32-bit process or chains resolve to garbage."`
 }
 
@@ -59,14 +62,17 @@ var validOps = map[string]bool{
 	"regions": true, "search": true, "filter": true,
 	"read": true, "write": true, "disasm": true, "info": true, "close": true,
 	"undo": true, "struct_search": true, "pointer_scan": true, "diff": true,
-	"read_chain": true,
+	"read_chain": true, "wait_open": true,
 }
 
 // Handle processes a memtool invocation.
 func Handle(ctx context.Context, req *mcp.CallToolRequest, input MemtoolInput) (*mcp.CallToolResult, MemtoolOutput, error) {
 	op := strings.ToLower(strings.TrimSpace(input.Operation))
 	if !validOps[op] {
-		return errorResult("invalid operation %q (use: regions, search, filter, read, read_chain, write, disasm, info, close, undo, struct_search, pointer_scan, diff)", op)
+		return errorResult("invalid operation %q (use: wait_open, regions, search, filter, read, read_chain, write, disasm, info, close, undo, struct_search, pointer_scan, diff)", op)
+	}
+	if op == "wait_open" {
+		return opWaitOpen(ctx, input)
 	}
 
 	// Resolve all integer fields upfront to support string-encoded values from XML tool calls
@@ -273,6 +279,9 @@ func opFilter(ctx context.Context, input MemtoolInput) (*mcp.CallToolResult, Mem
 		return errorResult("session %q not found", input.SessionID)
 	}
 	defer session.release()
+	if session.waitOpen {
+		return errorResult("filter requires a scan session")
+	}
 	if !session.mu.TryLock() {
 		return errSessionBusy(session.id)
 	}
@@ -327,9 +336,6 @@ func opFilter(ctx context.Context, input MemtoolInput) (*mcp.CallToolResult, Mem
 }
 
 func opRead(input MemtoolInput) (*mcp.CallToolResult, MemtoolOutput, error) {
-	if input.PIDInt <= 0 {
-		return errorResult("pid is required")
-	}
 	if input.Address == "" {
 		return errorResult("address is required (hex, e.g. '0x7FF6A1B20000')")
 	}
@@ -347,11 +353,11 @@ func opRead(input MemtoolInput) (*mcp.CallToolResult, MemtoolOutput, error) {
 		length = 4096
 	}
 
-	reader := newProcessReader()
-	if err := reader.Open(input.PIDInt, false, input.ForceDACLBool); err != nil {
+	reader, release, err := openReadTarget(input)
+	if err != nil {
 		return errorResult("%v", err)
 	}
-	defer reader.Close()
+	defer release()
 
 	buf := make([]byte, length)
 	n, err := reader.ReadMemory(addr, buf)
@@ -366,9 +372,6 @@ func opRead(input MemtoolInput) (*mcp.CallToolResult, MemtoolOutput, error) {
 // single call, so an agent tracking several multi-level pointers doesn't need
 // one round-trip per dereference level.
 func opReadChain(input MemtoolInput) (*mcp.CallToolResult, MemtoolOutput, error) {
-	if input.PIDInt <= 0 {
-		return errorResult("pid is required")
-	}
 
 	// Pointer width: default 64-bit; caller sets 4 for a 32-bit target.
 	ptrSize := 8
@@ -408,11 +411,11 @@ func opReadChain(input MemtoolInput) (*mcp.CallToolResult, MemtoolOutput, error)
 		}
 	}
 
-	reader := newProcessReader()
-	if err := reader.Open(input.PIDInt, false, input.ForceDACLBool); err != nil {
+	reader, release, err := openReadTarget(input)
+	if err != nil {
 		return errorResult("%v", err)
 	}
-	defer reader.Close()
+	defer release()
 
 	results := make([]chainResult, len(specs))
 	for i, spec := range specs {
@@ -549,6 +552,9 @@ func opInfo(input MemtoolInput) (*mcp.CallToolResult, MemtoolOutput, error) {
 	}
 	defer session.mu.Unlock()
 
+	if session.waitOpen {
+		return successResult(fmt.Sprintf("Session: %s\nPID: %d\nType: wait_open (read-only)", session.id, session.pid))
+	}
 	return successResult(formatSessionInfo(session, session.reader, input.MaxResultsInt))
 }
 
@@ -556,10 +562,10 @@ func opClose(input MemtoolInput) (*mcp.CallToolResult, MemtoolOutput, error) {
 	if input.SessionID == "" {
 		return errorResult("session_id is required")
 	}
-	if pool.remove(input.SessionID) {
-		return successResult(fmt.Sprintf("Session %s closed.", input.SessionID))
+	if err := pool.remove(input.SessionID); err != nil {
+		return errorResult("%v", err)
 	}
-	return errorResult("session %q not found", input.SessionID)
+	return successResult(fmt.Sprintf("Session %s closed.", input.SessionID))
 }
 
 func opUndo(input MemtoolInput) (*mcp.CallToolResult, MemtoolOutput, error) {
@@ -661,6 +667,9 @@ func opDiff(ctx context.Context, input MemtoolInput) (*mcp.CallToolResult, Memto
 			return errorResult("session %q not found", input.SessionID)
 		}
 		defer session.release()
+		if session.waitOpen {
+			return errorResult("diff requires a snapshot session")
+		}
 		if !session.mu.TryLock() {
 			return errSessionBusy(session.id)
 		}
@@ -804,6 +813,7 @@ func Register(server *mcp.Server) {
 CheatEngine-style workflow: search -> filter -> filter -> find exact addresses -> write.
 Windows and Linux; macOS is not supported.
 Operations: regions (list memory map), search (value scan or unknown initial value scan, creates session),
+wait_open (Windows: wait for external process starts and retain read-only handles),
 filter (narrow: exact/changed/unchanged/increased/decreased), undo (restore previous filter),
 read (hex dump), read_chain (resolve base+offset pointer chains, batched), write (modify memory),
 disasm (disassemble live memory -- x86/x64/ARM/ARM64),

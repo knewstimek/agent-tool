@@ -35,14 +35,15 @@ type scanSession struct {
 
 	id        string
 	pid       int
+	waitOpen  bool
 	valueType ValueType
 	valueSize int
 	endian    binary.ByteOrder
 
 	reader      ProcessReader
-	store       *matchStore       // hybrid in-memory / disk-backed match storage
+	store       *matchStore // hybrid in-memory / disk-backed match storage
 	snapshot    *memorySnapshot
-	unknownScan bool              // true = initial scan was unknown value (snapshot-based)
+	unknownScan bool // true = initial scan was unknown value (snapshot-based)
 
 	// Undo stack — up to 5 previous states
 	undoStack []undoState
@@ -175,23 +176,32 @@ func (p *scanPool) add(s *scanSession) error {
 	if _, exists := p.sessions[s.id]; exists {
 		return fmt.Errorf("session %q already exists", s.id)
 	}
-	if len(p.sessions) >= scanMaxSessions {
+	scans := 0
+	for _, existing := range p.sessions {
+		if !existing.waitOpen {
+			scans++
+		}
+	}
+	if scans >= scanMaxSessions {
 		p.evictOldestLocked()
 	}
 	p.sessions[s.id] = s
 	return nil
 }
 
-func (p *scanPool) remove(id string) bool {
+func (p *scanPool) remove(id string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s, ok := p.sessions[id]
 	if !ok {
-		return false
+		return fmt.Errorf("session %q not found", id)
+	}
+	if s.inUse() {
+		return fmt.Errorf("session %q is busy", id)
 	}
 	s.close()
 	delete(p.sessions, id)
-	return true
+	return nil
 }
 
 // reaper periodically removes idle sessions.
@@ -218,7 +228,7 @@ func (p *scanPool) evictOldestLocked() {
 	var oldestTime time.Time
 	for id, s := range p.sessions {
 		// Don't evict sessions that are in use
-		if s.inUse() {
+		if s.waitOpen || s.inUse() {
 			continue
 		}
 		if oldestID == "" || s.lastUsed.Before(oldestTime) {
