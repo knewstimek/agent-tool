@@ -7,12 +7,12 @@
     "url": "https://github.com/knewstimek/agent-tool",
     "source": "github"
   },
-  "version": "1.1.4",
+  "version": "1.1.5",
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/knewstimek/agent-tool/releases/download/v1.1.4/agent-tool.mcpb",
-      "fileSha256": "d07b977c05717cdbb27a29ef97ec4319db9412b5fee5241faffa3c892e19381d",
+      "identifier": "https://github.com/knewstimek/agent-tool/releases/download/v1.1.5/agent-tool.mcpb",
+      "fileSha256": "6812a3f828a8fc3c3b5c5be1ac84c8fbd7650d95aa2e657b65698211eb634824",
       "transport": {
         "type": "stdio"
       }
