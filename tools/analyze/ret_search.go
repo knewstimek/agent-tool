@@ -36,28 +36,58 @@ type retSeq struct {
 	reached bool // rva starts an instruction the code reaches
 }
 
-// retTerminatorAt prefilters the bytes of ret, ret N, jmp reg and call reg
-// (FF /2 and FF /4 with a register operand, optionally REX.B).
+// retTerminatorAt prefilters the bytes of the terminators: ret, ret N,
+// jmp/call through a register or [register] (FF /2, FF /4, optionally after a
+// REX prefix), syscall, sysenter, int 0x80 and int 0x2e.
 func retTerminatorAt(data []byte, p int) bool {
-	regBranch := func(m byte) bool { return m>>6 == 3 && ((m>>3)&7 == 2 || (m>>3)&7 == 4) }
-	switch data[p] {
-	case 0xC3, 0xC2:
+	branch := func(m byte) bool { return (m>>3)&7 == 2 || (m>>3)&7 == 4 }
+	next := func(i int) (byte, bool) {
+		if p+i < len(data) {
+			return data[p+i], true
+		}
+		return 0, false
+	}
+	switch b := data[p]; {
+	case b == 0xC3 || b == 0xC2:
 		return true
-	case 0xFF:
-		return p+1 < len(data) && regBranch(data[p+1])
-	case 0x41:
-		return p+2 < len(data) && data[p+1] == 0xFF && regBranch(data[p+2])
+	case b == 0xFF:
+		m, ok := next(1)
+		return ok && branch(m)
+	case b >= 0x40 && b <= 0x4F:
+		ff, ok1 := next(1)
+		m, ok2 := next(2)
+		return ok1 && ok2 && ff == 0xFF && branch(m)
+	case b == 0x0F:
+		n, ok := next(1)
+		return ok && (n == 0x05 || n == 0x34)
+	case b == 0xCD:
+		n, ok := next(1)
+		return ok && (n == 0x80 || n == 0x2E)
 	}
 	return false
 }
 
+// retTerminatorKind is ret, jmp or call (through a register or a
+// register-based memory operand), sys, or "" for anything else. jmp/call
+// through a fixed address (import slots) are ordinary calls, not terminators.
 func retTerminatorKind(inst x86asm.Inst) string {
 	switch inst.Op {
 	case x86asm.RET:
 		return "ret"
+	case x86asm.SYSCALL, x86asm.SYSENTER:
+		return "sys"
+	case x86asm.INT:
+		if imm, ok := inst.Args[0].(x86asm.Imm); ok && (imm == 0x80 || imm == 0x2E) {
+			return "sys"
+		}
 	case x86asm.JMP, x86asm.CALL:
-		if _, ok := inst.Args[0].(x86asm.Reg); ok {
+		switch a := inst.Args[0].(type) {
+		case x86asm.Reg:
 			return strings.ToLower(inst.Op.String())
+		case x86asm.Mem:
+			if a.Base != x86asm.RIP && (a.Base != 0 || a.Index != 0) && a.Segment == 0 {
+				return strings.ToLower(inst.Op.String())
+			}
 		}
 	}
 	return ""
@@ -176,11 +206,20 @@ func sequenceEffect(bin *cgBinary, insts []x86asm.Inst, va uint64) (string, uint
 		} else if sp.stack != 0 {
 			parts = append(parts, fmt.Sprintf("sp%+#x", sp.stack))
 		}
+		if retTerminatorKind(term) == "sys" {
+			parts = append(parts, x86asm.IntelSyntax(term, va, nil))
+			break
+		}
+		var v abstractValue
+		switch a := term.Args[0].(type) {
+		case x86asm.Reg:
+			v = readRegister(st, a)
+		case x86asm.Mem:
+			v = t.load(effectiveAddress(st, a, va, term.Len), t.wide)
+		}
 		target := "?"
-		if r, ok := term.Args[0].(x86asm.Reg); ok {
-			if v := readRegister(st, r); v.kind != 0 {
-				target = t.describe(v, &m)
-			}
+		if v.kind != 0 {
+			target = t.describe(v, &m)
 		}
 		parts = append(parts, retTerminatorKind(term)+" to "+target)
 	}
@@ -316,8 +355,8 @@ func parseRetFilter(input AnalyzeInput, listMode bool) (*retFilter, error) {
 		f.kinds = map[string]bool{}
 		for _, k := range strings.Split(raw, ",") {
 			k = strings.TrimSpace(k)
-			if k != "ret" && k != "jmp" && k != "call" {
-				return nil, fmt.Errorf("ret_search findings: unknown terminator %q (use a comma list of ret, jmp, call)", k)
+			if k != "ret" && k != "jmp" && k != "call" && k != "sys" {
+				return nil, fmt.Errorf("ret_search findings: unknown terminator %q (use a comma list of ret, jmp, call, sys)", k)
 			}
 			f.kinds[k] = true
 		}
@@ -353,6 +392,16 @@ func opRetSearch(input AnalyzeInput) (string, error) {
 	if capacity <= 0 {
 		capacity = defaultAnalyzeOutputChars
 	}
+	// base_addr: where the module is loaded. Listed addresses are given and
+	// rows are printed at that base; instruction operands keep image addresses.
+	shift := uint64(0)
+	if strings.TrimSpace(input.BaseAddr) != "" {
+		base, err := parseHexAddr(input.BaseAddr)
+		if err != nil {
+			return "", fmt.Errorf("ret_search base_addr: %q is not a hex address (the module's load base, e.g. 0x7ff812340000)", input.BaseAddr)
+		}
+		shift = base - bin.imageBase
+	}
 	loc := &xrefLocator{imageBase: bin.imageBase, funcs: bin.funcTable, symbols: bin.symbols}
 	place := func(rva uint32) string {
 		label := "unreached"
@@ -365,7 +414,7 @@ func opRetSearch(input AnalyzeInput) (string, error) {
 		return label
 	}
 	if listMode {
-		return retSearchList(input, bin, filter, capacity, place)
+		return retSearchList(input, bin, filter, capacity, shift, place)
 	}
 	seqs, capped := scanRetSequences(bin, sb.reachable, filter)
 	rows := make([]*retSeq, 0, len(seqs))
@@ -376,9 +425,12 @@ func opRetSearch(input AnalyzeInput) (string, error) {
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].rva < rows[j].rva })
 	var heading strings.Builder
-	fmt.Fprintf(&heading, "Sequences: %d distinct at %d addresses (up to %d instructions before ret/jmp reg/call reg)", len(rows), addresses, filter.depth)
+	fmt.Fprintf(&heading, "Sequences: %d distinct at %d addresses (up to %d instructions before ret, jmp/call through a register, or a system call)", len(rows), addresses, filter.depth)
 	if filter.reachedOnly {
 		heading.WriteString("; only starts the code reaches")
+	}
+	if shift != 0 {
+		fmt.Fprintf(&heading, "\nAddresses at base 0x%x (image base 0x%x; operands keep image addresses)", bin.imageBase+shift, bin.imageBase)
 	}
 	if capped {
 		fmt.Fprintf(&heading, "\nStopped collecting at %d sequences: narrow with findings, register or query.", maxRetSequences)
@@ -389,13 +441,13 @@ func opRetSearch(input AnalyzeInput) (string, error) {
 			if s.count > 1 {
 				times = fmt.Sprintf(" (x%d)", s.count)
 			}
-			return fmt.Sprintf("  0x%x: %s  -- %s%s  [%s]", bin.imageBase+uint64(s.rva), s.text, s.effect, times, place(s.rva))
+			return fmt.Sprintf("  0x%x: %s  -- %s%s  [%s]", bin.imageBase+uint64(s.rva)+shift, s.text, s.effect, times, place(s.rva))
 		}), nil
 }
 
 // retSearchList decodes from each listed address up to a terminator, any
 // other control flow, or the depth.
-func retSearchList(input AnalyzeInput, bin *cgBinary, filter *retFilter, capacity int, place func(uint32) string) (string, error) {
+func retSearchList(input AnalyzeInput, bin *cgBinary, filter *retFilter, capacity int, shift uint64, place func(uint32) string) (string, error) {
 	mode := 32
 	if bin.is64 {
 		mode = 64
@@ -406,16 +458,21 @@ func retSearchList(input AnalyzeInput, bin *cgBinary, filter *retFilter, capacit
 		if field == "" {
 			continue
 		}
-		va, err := parseHexAddr(field)
+		shown, err := parseHexAddr(field)
 		if err != nil {
-			return "", fmt.Errorf("ret_search va: %q is not a hex address (list image addresses separated by commas)", field)
+			return "", fmt.Errorf("ret_search va: %q is not a hex address (list addresses separated by commas)", field)
 		}
+		va := shown - shift
 		var sec *cgSection
 		if va >= bin.imageBase && va-bin.imageBase <= 0xFFFFFFFF {
 			sec = sectionContainingRVA(bin.execSections, uint32(va-bin.imageBase))
 		}
 		if sec == nil {
-			rows = append(rows, fmt.Sprintf("  0x%x: not in an executable section of this image (a live address must be rebased to the image base 0x%x)", va, bin.imageBase))
+			hint := fmt.Sprintf("for a live address pass base_addr= the module's load base (image base 0x%x)", bin.imageBase)
+			if shift != 0 {
+				hint = fmt.Sprintf("base_addr 0x%x, image address 0x%x", bin.imageBase+shift, va)
+			}
+			rows = append(rows, fmt.Sprintf("  0x%x: not in an executable section of this module (%s)", shown, hint))
 			continue
 		}
 		rva := uint32(va - bin.imageBase)
@@ -445,9 +502,12 @@ func retSearchList(input AnalyzeInput, bin *cgBinary, filter *retFilter, capacit
 		} else {
 			effect = end
 		}
-		rows = append(rows, fmt.Sprintf("  0x%x: %s  -- %s  [%s]", va, text, effect, place(rva)))
+		rows = append(rows, fmt.Sprintf("  0x%x: %s  -- %s  [%s]", shown, text, effect, place(rva)))
 	}
 	heading := fmt.Sprintf("Decoded %d addresses (up to %d instructions each)", len(rows), filter.depth)
+	if shift != 0 {
+		heading += fmt.Sprintf("; addresses at base 0x%x (image base 0x%x; operands keep image addresses)", bin.imageBase+shift, bin.imageBase)
+	}
 	return instructionSearchPage(input, capacity, heading, len(rows), true, "addresses", slices.Values(rows),
 		func(s string) string { return s }), nil
 }

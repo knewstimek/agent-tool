@@ -334,13 +334,18 @@ Find where functions write, read, call, pass or return their arguments and field
   Without va every function is analysed; collection stops at 200000 findings.
 
 ## ret_search
-List instruction sequences ending in ret, ret N, jmp reg or call reg with their effects, or decode a list of addresses.
+List instruction sequences ending in ret, an indirect jmp/call or a system call with their effects, or decode a list of addresses.
   analyze(operation="ret_search", file_path="/path/to/module.dll", query="pop rcx")
   analyze(operation="ret_search", file_path="/path/to/module.dll",
           register="RCX", findings="ret")              # sequences that change RCX
   analyze(operation="ret_search", file_path="/path/to/module.dll",
           va="0x180012a4c, 0x18003f1b0, 0x180001234")  # what runs from each address
+  analyze(operation="ret_search", file_path="/path/to/module.dll",
+          base_addr="0x7ff812340000", va="0x7ff812352a4c")  # live addresses
 
+  Terminators: ret and ret N; jmp/call through a register or [register+N]
+  (not through a fixed address such as an import slot); syscall, sysenter,
+  int 0x80 and int 0x2e.
   Sequences may start inside another instruction: every byte before a
   terminator is tried. Each row is printed once with its first address and a
   count (x12); [reached] starts at an instruction the code itself reaches
@@ -352,15 +357,17 @@ List instruction sequences ending in ret, ret N, jmp reg or call reg with their 
     rax=[rcx+0x8]        loaded through a register; ? when not known
     [rax+0x10]=rcx       memory write
     sp+0x10              stack pointer after the sequence; sp=rax when it is replaced
-    ret to stack[0x8]    where ret goes; jmp/call to rax for register terminators
-  va: image addresses as linked (rebase a live address to the image base),
-      comma-separated, for example the return addresses in a stack dump or a
-      malware sample; each is decoded until a terminator, a branch or count.
+    ret to stack[0x8]    where ret goes; jmp/call to rax or to [rcx+0x10]
+  va: comma-separated addresses, for example the return addresses in a stack
+      dump or a malware sample; each is decoded until a terminator, a branch
+      or count. Image addresses as linked, or live ones with base_addr.
 
   Parameters:
     count: instructions before the terminator, default 6 (max 10); with va 16 (max 32)
-    findings: comma list of ret, jmp, call terminators
+    findings: comma list of ret, jmp, call, sys terminators
     register: only sequences that change this register
+    base_addr: the module's load base in a running process; va is read and
+               row addresses printed at it, operands keep image addresses
     query: substring of the instructions or the effect ("xchg rsp", "rcx=stack")
     reached_only: only starts the code reaches; drops sequences decoded from
                   inside instructions, padding, data or packed bytes

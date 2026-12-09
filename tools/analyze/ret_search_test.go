@@ -114,6 +114,35 @@ func TestRetSearchStopsAtFarReturn(t *testing.T) {
 	}
 }
 
+func TestRetSearchSystemCallAndMemoryIndirectTerminators(t *testing.T) {
+	code := []byte{
+		0x4C, 0x8B, 0xD1, // mov r10,rcx
+		0xB8, 0x55, 0x00, 0x00, 0x00, // mov eax,0x55
+		0x0F, 0x05, // syscall
+		0x48, 0x8B, 0x01, // mov rax,[rcx]
+		0xFF, 0x50, 0x10, // call [rax+0x10]
+		0xFF, 0x25, 0x00, 0x10, 0x00, 0x00, // jmp [rip+0x1000]: an import slot, not a terminator
+	}
+	bin := testSearchBinary(code)
+	seqs := retRows(t, bin, &retFilter{})
+	if s := seqs["mov r10, rcx ; mov eax, 0x55 ; syscall"]; s == nil || s.kind != "sys" || s.effect != "rax=0x55; r10=rcx; syscall" {
+		t.Fatalf("syscall sequence: %+v", s)
+	}
+	if s := seqs["mov rax, qword ptr [rcx] ; call qword ptr [rax+0x10]"]; s == nil || s.kind != "call" || s.effect != "rax=[rcx]; call to [[rcx]+0x10]" {
+		t.Fatalf("call through memory: %+v", s)
+	}
+	for text := range seqs {
+		if strings.Contains(text, "rip") {
+			t.Fatalf("jmp through an import slot taken as a terminator: %q", text)
+		}
+	}
+	x86 := testSearchBinary([]byte{0x58, 0xCD, 0x80})
+	x86.is64, x86.arch, x86.imageBase = false, "x86", 0x400000
+	if s := retRows(t, x86, &retFilter{})["pop eax ; int 0x80"]; s == nil || s.kind != "sys" {
+		t.Fatalf("int 0x80: %+v", s)
+	}
+}
+
 func TestRetSearchX86RetN(t *testing.T) {
 	code := []byte{
 		0x58,             // pop eax

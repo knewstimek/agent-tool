@@ -43,7 +43,7 @@ var compactOperationShapes = map[string]map[string]operationShape{
 			required: []string{"operation", "file_path"},
 		},
 		"ret_search": {
-			fields:   []string{"operation", "file_path", "va", "count", "findings", "register", "query", "reached_only", "max_results", "result_offset", "max_output_chars"},
+			fields:   []string{"operation", "file_path", "va", "base_addr", "count", "findings", "register", "query", "reached_only", "max_results", "result_offset", "max_output_chars"},
 			required: []string{"operation", "file_path"},
 		},
 		"pe_info": {
