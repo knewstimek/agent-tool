@@ -8,7 +8,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.41.5
 	github.com/go-sql-driver/mysql v1.9.3
 	github.com/google/go-dap v0.12.0
-	github.com/google/jsonschema-go v0.4.2
+	github.com/google/jsonschema-go v0.4.3
 	github.com/kayrus/putty v1.0.5
 	github.com/knewstimek/gopdb v0.1.3
 	github.com/knewstimek/gosleigh v0.1.19
