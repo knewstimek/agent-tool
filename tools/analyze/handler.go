@@ -324,7 +324,7 @@ func Register(server *mcp.Server) {
 	common.SafeAddYieldingTool(server, &mcp.Tool{
 		Name: "analyze",
 		Description: `Static PE/ELF/Mach-O analysis; the file is never executed.
-Code: decompile (C, x86/x64 PE/ELF), disassemble, function_at, call_graph, xref, instruction_search (mnemonic/register/value queries; pattern_search is for encoded bytes), dataflow_search (where a function's arguments and the fields read through them go; register origins at a crash address), ret_search (instruction sequences ending in ret/jmp reg/call reg with their effects; decode a list of return addresses).
+Code: decompile (C, x86/x64 PE/ELF), disassemble, function_at, call_graph, xref, instruction_search (mnemonic/register/value queries; pattern_search is for encoded bytes), dataflow_search (where a function's arguments and the fields read through them go; register origins at a crash address), ret_search (instruction sequences ending in ret, an indirect jmp/call or a system call, with their effects; decode a list of return addresses).
 Data: type_info, struct_layout, follow_ptr, rtti_dump, vtable_scan, strings, hexdump, pattern_search.
 File: pe_info, elf_info, macho_info, entropy, overlay_detect, imphash, rich_header, resource_info, dwarf_info, bin_diff.
 Notes: annotation_set/list/delete/batch/suggest keep your labels and comments in a SQLite file and show them in disassemble/decompile output.
