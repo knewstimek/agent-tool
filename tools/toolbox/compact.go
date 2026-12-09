@@ -38,6 +38,14 @@ var compactOperationShapes = map[string]map[string]operationShape{
 			fields:   []string{"operation", "file_path", "mnemonic", "register", "immediate", "displacement", "call_target", "findings", "trace_values", "trace_scope", "max_results", "result_offset", "max_output_chars", "group_by_function"},
 			required: []string{"operation", "file_path"},
 		},
+		"dataflow_search": {
+			fields:   []string{"operation", "file_path", "va", "findings", "displacement", "register", "call_target", "max_results", "result_offset", "max_output_chars", "group_by_function"},
+			required: []string{"operation", "file_path"},
+		},
+		"ret_search": {
+			fields:   []string{"operation", "file_path", "va", "count", "findings", "register", "query", "max_results", "result_offset", "max_output_chars"},
+			required: []string{"operation", "file_path"},
+		},
 		"pe_info": {
 			fields:   []string{"operation", "file_path", "section", "rva", "result_offset", "max_results", "max_output_chars"},
 			required: []string{"operation", "file_path"},

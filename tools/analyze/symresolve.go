@@ -12,7 +12,7 @@ import (
 // accept a symbol name for it (decompile resolves its own list).
 var vaOperations = map[string]bool{
 	"disassemble": true, "function_at": true, "call_graph": true, "follow_ptr": true,
-	"rtti_dump": true, "struct_layout": true, "hexdump": true, "xref": true,
+	"rtti_dump": true, "struct_layout": true, "hexdump": true, "xref": true, "dataflow_search": true,
 }
 
 // resolveSymbolArgs replaces a symbol name in va, target_va or

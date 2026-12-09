@@ -919,11 +919,11 @@ func readPEString(f *pe.File, rva uint32) string {
 	return ""
 }
 
-// parseLoadConfig extracts IMAGE_LOAD_CONFIG_DIRECTORY (DataDirectory[10]).
-// Shows security cookie, SafeSEH handler count, and Control Flow Guard status.
-func parseLoadConfig(f *pe.File, sb *strings.Builder) {
+// peLoadConfig locates IMAGE_LOAD_CONFIG_DIRECTORY (DataDirectory[10]): the
+// bytes of its section, its offset there and its declared size, which says
+// which fields the structure has.
+func peLoadConfig(f *pe.File) (secData []byte, off int, structSize uint32, is64, ok bool) {
 	var loadCfgDir pe.DataDirectory
-	var is64 bool
 	switch oh := f.OptionalHeader.(type) {
 	case *pe.OptionalHeader32:
 		if len(oh.DataDirectory) > 10 {
@@ -935,12 +935,9 @@ func parseLoadConfig(f *pe.File, sb *strings.Builder) {
 		}
 		is64 = true
 	}
-
 	if loadCfgDir.VirtualAddress == 0 || loadCfgDir.Size == 0 {
-		return
+		return nil, 0, 0, is64, false
 	}
-
-	// Find section containing load config
 	var sec *pe.Section
 	for _, s := range f.Sections {
 		if loadCfgDir.VirtualAddress >= s.VirtualAddress &&
@@ -950,21 +947,46 @@ func parseLoadConfig(f *pe.File, sb *strings.Builder) {
 		}
 	}
 	if sec == nil {
-		return
+		return nil, 0, 0, is64, false
 	}
-
 	secData, err := sec.Data()
 	if err != nil {
-		return
+		return nil, 0, 0, is64, false
 	}
-
-	off := int(loadCfgDir.VirtualAddress - sec.VirtualAddress)
-
-	// First DWORD is the struct size — tells us which version of the structure we have
+	off = int(loadCfgDir.VirtualAddress - sec.VirtualAddress)
 	if off+4 > len(secData) {
+		return nil, 0, 0, is64, false
+	}
+	return secData, off, binary.LittleEndian.Uint32(secData[off:]), is64, true
+}
+
+// peGuardDispatchSlot is the VA of the Control Flow Guard dispatch pointer
+// (GuardCFDispatchFunctionPointer): call [slot] jumps to the target in RAX.
+// 0 when the image has none.
+func peGuardDispatchSlot(f *pe.File) uint64 {
+	data, off, size, is64, ok := peLoadConfig(f)
+	if !ok {
+		return 0
+	}
+	if is64 {
+		if size >= 0x80 && off+0x80 <= len(data) {
+			return binary.LittleEndian.Uint64(data[off+0x78:])
+		}
+		return 0
+	}
+	if size >= 0x50 && off+0x50 <= len(data) {
+		return uint64(binary.LittleEndian.Uint32(data[off+0x4C:]))
+	}
+	return 0
+}
+
+// parseLoadConfig extracts IMAGE_LOAD_CONFIG_DIRECTORY (DataDirectory[10]).
+// Shows security cookie, SafeSEH handler count, and Control Flow Guard status.
+func parseLoadConfig(f *pe.File, sb *strings.Builder) {
+	secData, off, structSize, is64, ok := peLoadConfig(f)
+	if !ok {
 		return
 	}
-	structSize := binary.LittleEndian.Uint32(secData[off:])
 
 	sb.WriteString(fmt.Sprintf("\nLoad Config (size: %d bytes):\n", structSize))
 

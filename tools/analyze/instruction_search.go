@@ -428,15 +428,36 @@ func immediateEquivalent(actual, wanted uint64, dataSize int) bool {
 
 // abstractValue is either a bounded set of constants or a symbolic address
 // relative to the function-entry stack pointer. Unknown is the zero value.
+// abstractValue kind 2 is a symbol plus an offset: symbol 0 is the stack
+// pointer at function entry, others are dataflow_search's entry values and
+// memory loads (symTable). bits truncates it to its low bits (a 32-bit
+// register view of a 64-bit value); 0 is the full register.
 type abstractValue struct {
-	kind   uint8 // 0 unknown, 1 constants, 2 stack-relative
+	kind   uint8 // 0 unknown, 1 constants, 2 symbol-relative
 	consts []uint64
-	stack  int64
+	stack  int64 // kind 2: offset from the symbol
+	sym    int32
+	bits   uint8
 }
 
 type abstractState struct {
 	regs  [16]abstractValue
 	stack map[int64]abstractValue
+	wide  int       // register width: 64 or 32
+	syms  *symTable // names memory loads (dataflow_search); nil leaves them unknown
+}
+
+func (v abstractValue) isStack() bool { return v.kind == 2 && v.sym == 0 && v.bits == 0 }
+
+// truncateValue is v seen through a width-bit register.
+func truncateValue(v abstractValue, width, wide int) abstractValue {
+	if v.kind != 2 || width >= wide {
+		return v
+	}
+	if v.bits == 0 || int(v.bits) > width {
+		v.bits = uint8(width)
+	}
+	return v
 }
 
 func unknownValue() abstractValue { return abstractValue{} }
@@ -472,17 +493,16 @@ func (v abstractValue) possible(target uint64) bool {
 }
 
 func newAbstractState(is64 bool) abstractState {
-	s := abstractState{stack: make(map[int64]abstractValue)}
+	s := abstractState{stack: make(map[int64]abstractValue), wide: 32}
 	if is64 {
-		s.regs[4] = stackValue(0) // RSP
-	} else {
-		s.regs[4] = stackValue(0) // ESP
+		s.wide = 64
 	}
+	s.regs[4] = stackValue(0)
 	return s
 }
 
 func (s abstractState) clone() abstractState {
-	out := abstractState{stack: make(map[int64]abstractValue, len(s.stack))}
+	out := abstractState{stack: make(map[int64]abstractValue, len(s.stack)), wide: s.wide, syms: s.syms}
 	for i := range s.regs {
 		out.regs[i] = s.regs[i].clone()
 	}
@@ -525,7 +545,7 @@ func mergeAbstractValue(a, b abstractValue) abstractValue {
 		return unknownValue()
 	}
 	if a.kind == 2 {
-		if a.stack == b.stack {
+		if a.stack == b.stack && a.sym == b.sym && a.bits == b.bits {
 			return a
 		}
 		return unknownValue()
@@ -549,7 +569,7 @@ func mergeAbstractValue(a, b abstractValue) abstractValue {
 }
 
 func abstractValueEqual(a, b abstractValue) bool {
-	if a.kind != b.kind || a.stack != b.stack || len(a.consts) != len(b.consts) {
+	if a.kind != b.kind || a.stack != b.stack || a.sym != b.sym || a.bits != b.bits || len(a.consts) != len(b.consts) {
 		return false
 	}
 	for i := range a.consts {
@@ -622,15 +642,7 @@ func analyzeInstructionFlows(bin *cgBinary, spec instructionSearchSpec, trace bo
 // the value-flow findings.
 func flowsFor(bin *cgBinary, spec instructionSearchSpec, trace bool, maxResults int, only map[uint32]bool,
 	reachable, interiors *rvaBits) ([]valueTraceHit, bool) {
-	starts := make(map[uint32]bool, len(bin.funcTable))
-	frags := map[uint32][]funcRange{} // owner -> its split-off cold blocks
-	for _, fn := range bin.funcTable {
-		if fn.owner == 0 { // a chained fragment continues its owner
-			starts[fn.begin] = true
-		} else {
-			frags[fn.owner] = append(frags[fn.owner], fn)
-		}
-	}
+	starts, frags := functionStarts(bin)
 	var budget atomic.Int64
 	budget.Store(instructionSearchBudget)
 	mode := 32
@@ -663,8 +675,30 @@ func flowsFor(bin *cgBinary, spec instructionSearchSpec, trace bool, maxResults 
 	}
 	wg.Wait()
 
-	// Merge: a finding seen by several workers (overlapping bounds) is
-	// possible if any saw it as possible.
+	return mergeTraceCollectors(results, maxResults), budget.Load() > 0
+}
+
+// functionStarts are the function entries (walls for each other's control
+// flow) and, per entry, the split-off cold blocks its body continues into.
+func functionStarts(bin *cgBinary) (map[uint32]bool, map[uint32][]funcRange) {
+	bin.startsOnce.Do(func() {
+		bin.starts = make(map[uint32]bool, len(bin.funcTable))
+		bin.frags = map[uint32][]funcRange{}
+		for _, fn := range bin.funcTable {
+			if fn.owner == 0 {
+				bin.starts[fn.begin] = true
+			} else {
+				bin.frags[fn.owner] = append(bin.frags[fn.owner], fn)
+			}
+		}
+	})
+	return bin.starts, bin.frags
+}
+
+// mergeTraceCollectors joins the workers' findings in address order. A
+// finding seen by several workers (overlapping bounds) is possible if any saw
+// it as possible.
+func mergeTraceCollectors(results []*traceCollector, maxResults int) []valueTraceHit {
 	merged := map[string]int{}
 	var traces []valueTraceHit
 	for _, tc := range results {
@@ -687,7 +721,7 @@ func flowsFor(bin *cgBinary, spec instructionSearchSpec, trace bool, maxResults 
 	if maxResults > 0 && len(traces) > maxResults {
 		traces = traces[:maxResults]
 	}
-	return traces, budget.Load() > 0
+	return traces
 }
 
 // traceCollector gathers one worker's value-flow findings. Findings come
@@ -729,18 +763,26 @@ func (c *traceCollector) add(rva uint32, text string, possible bool, kind string
 	}
 }
 
-// walkFunctionFlow decodes one function's reachable instructions and, with
-// trace, runs its abstract states to a fixpoint and reports on them.
-func walkFunctionFlow(bin *cgBinary, fn funcRange, frags []funcRange, mode int, starts map[uint32]bool, budget *atomic.Int64,
-	reachable, interiors *rvaBits, spec instructionSearchSpec, trace bool, tc *traceCollector) {
+// functionCode is one function's reachable instructions, keyed by offset in
+// sec, with its basic-block leaders and resolved switch jumps.
+type functionCode struct {
+	sec      *cgSection
+	start    int
+	insts    map[int]x86asm.Inst
+	leaders  map[int]bool
+	switches map[int][]int
+}
+
+// decodeFunction decodes the instructions fn reaches from its entry.
+func decodeFunction(bin *cgBinary, fn funcRange, frags []funcRange, mode int, starts map[uint32]bool, budget *atomic.Int64) (functionCode, bool) {
 	sec := sectionContainingRVA(bin.execSections, fn.begin)
 	if sec == nil {
-		return
+		return functionCode{}, false
 	}
 	start := int(fn.begin - sec.rva)
 	end := min(int(fn.end-sec.rva), len(sec.data))
 	if start < 0 || start >= end {
-		return
+		return functionCode{}, false
 	}
 	// The body is the function's range plus its split-off cold blocks in the
 	// same section, which its branches jump into and back from.
@@ -765,8 +807,19 @@ func walkFunctionFlow(bin *cgBinary, fn funcRange, frags []funcRange, mode int, 
 		return out
 	}
 	insts, leaders, switches := functionBlocks(sec.data, start, ranges, mode, sec.rva, starts, budget, cases)
-	for pos, inst := range insts {
-		rva := sec.rva + uint32(pos)
+	return functionCode{sec: sec, start: start, insts: insts, leaders: leaders, switches: switches}, true
+}
+
+// walkFunctionFlow decodes one function's reachable instructions and, with
+// trace, runs its abstract states to a fixpoint and reports on them.
+func walkFunctionFlow(bin *cgBinary, fn funcRange, frags []funcRange, mode int, starts map[uint32]bool, budget *atomic.Int64,
+	reachable, interiors *rvaBits, spec instructionSearchSpec, trace bool, tc *traceCollector) {
+	code, ok := decodeFunction(bin, fn, frags, mode, starts, budget)
+	if !ok {
+		return
+	}
+	for pos, inst := range code.insts {
+		rva := code.sec.rva + uint32(pos)
 		reachable.set(rva)
 		for byteOff := 1; byteOff < inst.Len; byteOff++ {
 			interiors.set(rva + uint32(byteOff))
@@ -775,11 +828,52 @@ func walkFunctionFlow(bin *cgBinary, fn funcRange, frags []funcRange, mode int, 
 	if !trace || !spec.hasImmediate {
 		return
 	}
+	runFunctionFlow(bin, code, newAbstractState(bin.is64), flowHooks{
+		pass: func(final bool) { tc.finalPass = final },
+		before: func(rva uint32, inst x86asm.Inst, st *abstractState) {
+			if inst.Op == x86asm.CALL || inst.Op == x86asm.LCALL {
+				for _, fact := range callArgumentFacts(inst, *st, bin, rva, spec.immediate, "call", spec.callTarget) {
+					tc.add(rva, fact.text, fact.possible, "call")
+				}
+			}
+			if inst.Op == x86asm.JMP && isTailCall(inst, *st, bin, rva, fn) {
+				for _, fact := range callArgumentFacts(inst, *st, bin, rva, spec.immediate, "tail-call", spec.callTarget) {
+					tc.add(rva, fact.text, fact.possible, "call")
+				}
+			}
+		},
+		after: func(rva uint32, inst x86asm.Inst, st *abstractState, family, width int, prev abstractValue, wrote bool) {
+			if !wrote {
+				return
+			}
+			now := readFamilyWidth(*st, family, width)
+			if now.contains(spec.immediate) && !prev.contains(spec.immediate) {
+				text := fmt.Sprintf("%s produced %s=0x%x", x86asm.IntelSyntax(inst, bin.imageBase+uint64(rva), nil),
+					gprDisplayName(family, width), spec.immediate)
+				tc.add(rva, text, now.possible(spec.immediate), "producer")
+			}
+		},
+	})
+}
 
+// flowHooks observe runFunctionFlow: pass announces the fixpoint pass
+// (final=false) and the pass over the converged states (final=true); before
+// sees each instruction with the state it runs on, after with the state it
+// left and the register it wrote (the value before is prev).
+type flowHooks struct {
+	pass   func(final bool)
+	before func(rva uint32, inst x86asm.Inst, st *abstractState)
+	after  func(rva uint32, inst x86asm.Inst, st *abstractState, family, width int, prev abstractValue, wrote bool)
+}
+
+// runFunctionFlow runs abstract states from init over code to a fixpoint,
+// then once more over the converged states.
+func runFunctionFlow(bin *cgBinary, code functionCode, init abstractState, hooks flowHooks) {
+	sec, start, insts, leaders, switches := code.sec, code.start, code.insts, code.leaders, code.switches
 	// Abstract states are kept per basic block: a block's instructions have
 	// one predecessor each, so the state runs through them in place and is
 	// copied and merged only at block edges.
-	states := map[int]abstractState{start: newAbstractState(bin.is64)}
+	states := map[int]abstractState{start: init}
 	runBlock := func(leader int) (abstractState, []int) {
 		st := states[leader].clone()
 		for pos := leader; ; {
@@ -788,28 +882,21 @@ func walkFunctionFlow(bin *cgBinary, fn funcRange, frags []funcRange, mode int, 
 				return st, nil
 			}
 			rva := sec.rva + uint32(pos)
-			if inst.Op == x86asm.CALL || inst.Op == x86asm.LCALL {
-				for _, fact := range callArgumentFacts(inst, st, bin, rva, spec.immediate, "call", spec.callTarget) {
-					tc.add(rva, fact.text, fact.possible, "call")
-				}
+			if hooks.before != nil {
+				hooks.before(rva, inst, &st)
 			}
-			if inst.Op == x86asm.JMP && isTailCall(inst, st, bin, rva, fn) {
-				for _, fact := range callArgumentFacts(inst, st, bin, rva, spec.immediate, "tail-call", spec.callTarget) {
-					tc.add(rva, fact.text, fact.possible, "call")
-				}
-			}
-			writtenFamily, writtenWidth, beforeWritten, wrote := executeAbstractInstruction(&st, inst, bin, bin.imageBase+uint64(rva))
-			if wrote {
-				now := readFamilyWidth(st, writtenFamily, writtenWidth)
-				if now.contains(spec.immediate) && !beforeWritten.contains(spec.immediate) {
-					text := fmt.Sprintf("%s produced %s=0x%x", x86asm.IntelSyntax(inst, bin.imageBase+uint64(rva), nil),
-						gprDisplayName(writtenFamily, writtenWidth), spec.immediate)
-					tc.add(rva, text, now.possible(spec.immediate), "producer")
-				}
+			family, width, prev, wrote := executeAbstractInstruction(&st, inst, bin, bin.imageBase+uint64(rva))
+			if hooks.after != nil {
+				hooks.after(rva, inst, &st, family, width, prev, wrote)
 			}
 			succ := flowSuccessors(sec.data, inst, pos)
 			if sw, ok := switches[pos]; ok {
 				succ = sw
+			}
+			if inst.Op == x86asm.CALL || inst.Op == x86asm.LCALL {
+				// A call target in this function (recursion) starts a new
+				// activation: only the return continues this state.
+				succ = []int{pos + inst.Len}
 			}
 			if len(succ) == 1 && succ[0] == pos+inst.Len && !leaders[succ[0]] {
 				pos = succ[0] // straight-line: same block
@@ -818,7 +905,9 @@ func walkFunctionFlow(bin *cgBinary, fn funcRange, frags []funcRange, mode int, 
 			return st, succ
 		}
 	}
-	tc.finalPass = false
+	if hooks.pass != nil {
+		hooks.pass(false)
+	}
 	queued := map[int]bool{start: true}
 	queue := []int{start}
 	for len(queue) > 0 {
@@ -844,7 +933,9 @@ func walkFunctionFlow(bin *cgBinary, fn funcRange, frags []funcRange, mode int, 
 			}
 		}
 	}
-	tc.finalPass = true
+	if hooks.pass != nil {
+		hooks.pass(true)
+	}
 	leadersSorted := make([]int, 0, len(states))
 	for l := range states {
 		leadersSorted = append(leadersSorted, l)
@@ -954,50 +1045,86 @@ func callArgumentFacts(inst x86asm.Inst, state abstractState, bin *cgBinary, rva
 		return nil
 	}
 	var facts []callArgFact
-	if bin.is64 {
-		families := []int{1, 2, 8, 9} // Windows x64: RCX, RDX, R8, R9
-		if bin.format != "PE" {
-			families = []int{7, 6, 2, 1, 8, 9} // SysV x64: RDI, RSI, RDX, RCX, R8, R9
+	for _, arg := range convFor(bin).arguments(state, callKind == "tail-call") {
+		if !arg.value.contains(target) {
+			continue
 		}
-		for i, family := range families {
-			v := state.regs[family]
-			if v.contains(target) {
-				facts = append(facts, callArgFact{
-					text:     fmt.Sprintf("%s %s with arg%d %s/%s=0x%x", callKind, callTarget, i+1, gprDisplayName(family, 64), gprDisplayName(family, 32), target),
-					possible: v.possible(target),
-				})
-			}
+		text := fmt.Sprintf("%s %s with stack arg%d=0x%x", callKind, callTarget, arg.index, target)
+		if arg.family >= 0 {
+			text = fmt.Sprintf("%s %s with arg%d %s/%s=0x%x", callKind, callTarget, arg.index,
+				gprDisplayName(arg.family, 64), gprDisplayName(arg.family, 32), target)
 		}
-		sp := state.regs[4]
-		if sp.kind == 2 {
-			stackBase := int64(0x20)
-			firstStackArg := len(families) + 1
-			if bin.format != "PE" {
-				stackBase = 0
-			}
-			for i := 0; i < 8; i++ {
-				if v, ok := state.stack[sp.stack+stackBase+int64(i*8)]; ok && v.contains(target) {
-					facts = append(facts, callArgFact{
-						text:     fmt.Sprintf("%s %s with stack arg%d=0x%x", callKind, callTarget, i+firstStackArg, target),
-						possible: v.possible(target),
-					})
-				}
-			}
-		}
-	} else {
-		sp := state.regs[4]
-		if sp.kind == 2 {
-			for i := 0; i < 12; i++ {
-				if v, ok := state.stack[sp.stack+int64(i*4)]; ok && v.contains(target) {
-					facts = append(facts, callArgFact{
-						text:     fmt.Sprintf("%s %s with stack arg%d=0x%x", callKind, callTarget, i+1, target),
-						possible: v.possible(target),
-					})
-				}
-			}
-		}
+		facts = append(facts, callArgFact{text: text, possible: arg.value.possible(target)})
 	}
 	return facts
+}
+
+// callConv is where a call's arguments are: registers in order, then stack
+// slots upward from callStack above the stack pointer at the call.
+type callConv struct {
+	name      string
+	regs      []int // register families
+	callStack int64
+	slot      int64
+	stackArgs int // stack slots examined
+}
+
+var (
+	convWin64 = callConv{name: "Windows x64: arg1-4 = RCX, RDX, R8, R9; arg5+ on the stack",
+		regs: []int{1, 2, 8, 9}, callStack: 0x20, slot: 8, stackArgs: 8}
+	convSysV64 = callConv{name: "SysV x64: arg1-6 = RDI, RSI, RDX, RCX, R8, R9; arg7+ on the stack",
+		regs: []int{7, 6, 2, 1, 8, 9}, slot: 8, stackArgs: 8}
+	convX86 = callConv{name: "x86: argN on the stack; ECX/EDX at entry show as in_ecx/in_edx (thiscall this, fastcall)",
+		slot: 4, stackArgs: 12}
+)
+
+func convFor(bin *cgBinary) *callConv {
+	switch {
+	case !bin.is64:
+		return &convX86
+	case bin.format == "PE":
+		return &convWin64
+	}
+	return &convSysV64
+}
+
+// entryStack is the offset of the first stack argument from the stack
+// pointer at function entry (past the return address).
+func (c *callConv) entryStack() int64 { return c.callStack + c.slot }
+
+type callArg struct {
+	index  int // 1-based argument number
+	family int // register family; -1 for a stack slot
+	value  abstractValue
+}
+
+// arguments are the values in a call's argument locations: every register
+// of the convention, and the stack slots that hold a known value. A call's
+// stack arguments are in this function's frame; a tail call (jmp, no return
+// address pushed) passes them where this function received its own.
+func (c *callConv) arguments(state abstractState, tail bool) []callArg {
+	out := make([]callArg, 0, len(c.regs)+2)
+	for i, family := range c.regs {
+		out = append(out, callArg{index: i + 1, family: family, value: state.regs[family]})
+	}
+	sp := state.regs[4]
+	if !sp.isStack() {
+		return out
+	}
+	base := c.callStack
+	if tail {
+		base = c.entryStack()
+	}
+	for i := 0; i < c.stackArgs; i++ {
+		key := sp.stack + base + int64(i)*c.slot
+		if key >= 0 && !tail {
+			break
+		}
+		if v, ok := state.stack[key]; ok {
+			out = append(out, callArg{index: len(c.regs) + i + 1, family: -1, value: v})
+		}
+	}
+	return out
 }
 
 func isTailCall(inst x86asm.Inst, state abstractState, bin *cgBinary, rva uint32, fn funcRange) bool {
@@ -1172,7 +1299,7 @@ func executeAbstractInstruction(state *abstractState, inst x86asm.Inst, bin *cgB
 		if len(inst.Args) > 0 {
 			value := readOperand(*state, inst.Args[0], is64, va, inst.Len)
 			sp := state.regs[4]
-			if sp.kind == 2 {
+			if sp.isStack() {
 				bytes := int64(ptrWidth / 8)
 				sp.stack -= bytes
 				state.regs[4] = sp
@@ -1186,7 +1313,7 @@ func executeAbstractInstruction(state *abstractState, inst x86asm.Inst, bin *cgB
 		if hasDst {
 			sp := state.regs[4]
 			value := unknownValue()
-			if sp.kind == 2 {
+			if sp.isStack() {
 				value = state.stack[sp.stack]
 				delete(state.stack, sp.stack)
 				sp.stack += int64(ptrWidth / 8)
@@ -1199,7 +1326,7 @@ func executeAbstractInstruction(state *abstractState, inst x86asm.Inst, bin *cgB
 		// A 32-bit callee that ends in ret N pops its own arguments (stdcall,
 		// thiscall): without this the stack pointer drifts by N per call and
 		// a loop around the call widens it to unknown at the loop head.
-		if n := calleePurge(bin, inst, va); n > 0 && state.regs[4].kind == 2 {
+		if n := calleePurge(bin, inst, va); n > 0 && state.regs[4].isStack() {
 			sp := state.regs[4]
 			for off := sp.stack; off < sp.stack+int64(n); off++ {
 				delete(state.stack, off)
@@ -1372,11 +1499,13 @@ func readOperandWithStatic(state abstractState, arg x86asm.Arg, is64 bool, va ui
 		return value
 	}
 	address := effectiveAddress(state, mem, va, instLen)
-	if address.kind != 1 || len(address.consts) != 1 {
-		return value
+	if address.kind == 1 && len(address.consts) == 1 {
+		if loaded, ok := readStaticConstant(bin, address.consts[0], width); ok {
+			return constantValue(loaded)
+		}
 	}
-	if loaded, ok := readStaticConstant(bin, address.consts[0], width); ok {
-		return constantValue(loaded)
+	if state.syms != nil {
+		return state.syms.load(address, width)
 	}
 	return value
 }
@@ -1414,6 +1543,9 @@ func readStaticConstant(bin *cgBinary, va uint64, width int) (uint64, bool) {
 }
 
 func effectiveAddress(state abstractState, mem x86asm.Mem, va uint64, instLen int) abstractValue {
+	if mem.Segment == x86asm.FS || mem.Segment == x86asm.GS { // TEB-relative, not an image address
+		return unknownValue()
+	}
 	if mem.Base == x86asm.RIP {
 		return constantValue(va + uint64(instLen) + uint64(memDisp(mem)))
 	}
@@ -1432,7 +1564,7 @@ func effectiveAddress(state abstractState, mem x86asm.Mem, va uint64, instLen in
 
 func stackMemoryKey(state abstractState, mem x86asm.Mem, va uint64, instLen int) (int64, bool) {
 	addr := effectiveAddress(state, mem, va, instLen)
-	if addr.kind != 2 {
+	if !addr.isStack() {
 		return 0, false
 	}
 	return addr.stack, true
@@ -1450,12 +1582,16 @@ func addSignedConstant(value abstractValue, delta int64) abstractValue {
 }
 
 func binaryAbstract(op string, left, right abstractValue, width int) abstractValue {
+	if op == "ADD" && left.kind == 1 && right.kind == 2 {
+		left, right = right, left
+	}
 	if (op == "ADD" || op == "SUB") && left.kind == 2 && right.kind == 1 && len(right.consts) == 1 {
 		delta := int64(right.consts[0])
 		if op == "SUB" {
 			delta = -delta
 		}
-		return stackValue(left.stack + delta)
+		left.stack += delta
+		return left
 	}
 	if left.kind != 1 || right.kind != 1 {
 		return unknownValue()
@@ -1521,19 +1657,19 @@ func readRegister(state abstractState, reg x86asm.Reg) abstractValue {
 	if !ok {
 		return unknownValue()
 	}
-	return narrowAbstractValue(state.regs[family], width, shift)
+	return narrowAbstractValue(state.regs[family], width, shift, state.wide)
 }
 
 func readFamilyWidth(state abstractState, family, width int) abstractValue {
-	return narrowAbstractValue(state.regs[family], width, 0)
+	return narrowAbstractValue(state.regs[family], width, 0, state.wide)
 }
 
-func narrowAbstractValue(value abstractValue, width int, shift uint) abstractValue {
+func narrowAbstractValue(value abstractValue, width int, shift uint, wide int) abstractValue {
 	if value.kind == 2 {
-		if width == 64 && shift == 0 {
-			return value
+		if shift != 0 {
+			return unknownValue()
 		}
-		return unknownValue()
+		return truncateValue(value, width, wide)
 	}
 	if value.kind != 1 {
 		return unknownValue()
@@ -1549,8 +1685,8 @@ func writeRegister(state *abstractState, reg x86asm.Reg, value abstractValue) {
 	if width == 64 || width == 32 {
 		if value.kind == 1 {
 			value = mapConstants(value, func(x uint64) uint64 { return maskWidth(x, width) })
-		} else if value.kind == 2 && width != 64 {
-			value = unknownValue()
+		} else {
+			value = truncateValue(value, width, state.wide)
 		}
 		state.regs[family] = value
 		return

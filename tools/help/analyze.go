@@ -29,7 +29,8 @@ Typical order:
   2. entropy, overlay_detect -- packed/encrypted sections, appended payloads
   3. strings, pattern_search, then xref -- find data, then the code that uses it
   4. function_at, then decompile (C) or disassemble; type_info for types the C names
-  5. call_graph, instruction_search -- callers/callees, constants reaching call arguments
+  5. call_graph, instruction_search, dataflow_search -- callers/callees, constants
+     reaching call arguments, where arguments and fields go
   6. vtable_scan, rtti_dump, struct_layout, follow_ptr -- C++ classes and data
   7. annotation_set -- keep findings across sessions
   Also: imphash, rich_header, resource_info, dwarf_info, bin_diff
@@ -287,6 +288,80 @@ Find x86/x64 instructions by mnemonic, register, immediate or memory displacemen
     max_results: optional per-page row limit (max 1000)
     group_by_function: one row per function with its address and direct/trace counts
   The result reports total matches and rows shown. Partial analysis marks traces that may be incomplete.
+
+## dataflow_search
+Find where functions write, read, call, pass or return their arguments and fields; with va, where each register's value came from.
+  analyze(operation="dataflow_search", file_path="/path/to/game.exe",
+          findings="write", displacement="0x18")          # who stores an argument into [x+0x18]
+  analyze(operation="dataflow_search", file_path="/path/to/game.exe",
+          findings="call", group_by_function=true)       # functions calling through their arguments
+  analyze(operation="dataflow_search", file_path="/path/to/game.exe",
+          va="0x140012345")                             # crash address: register origins + that function
+
+  Values are named after what the function received:
+    arg1, arg2..  arguments (the header names the registers; x86 passes them on the stack)
+    in_rbx        any other register at entry (in_ecx is the this of an x86 thiscall)
+    [arg1+0x20]   the value read from that address; dword [..] a 4-byte read
+    [[arg1]+0x10] a field of what arg1 points to; as a call target "(vtable slot 2)"
+    stack-0x28    address of a local; (u32)x the low 32 bits of x
+  Kinds (findings, comma list; default all):
+    write      memory write whose address or value comes from the inputs
+    read       memory read through an input-derived address
+    call       call/jmp whose target comes from the inputs (callbacks, virtual calls)
+    pass       call that receives a moved or derived input (arg2 as arg1, [arg1+8])
+    return     RAX/EAX at ret is input-derived (a void function may leave one there)
+    compare    cmp/test of an input-derived value
+    recursion  direct call to itself; lists the arguments passed unchanged
+  Call arguments are the argument registers and stack slots at the call; the
+  callee may take fewer. Registers still holding their own entry value do not
+  make a pass finding.
+  [confirmed] holds on every path; [possible] only on some path or loop iteration.
+  A value stored to memory and read back, or returned by another function, is
+  not followed.
+
+  Parameters:
+    va: one function (any address inside it). At an address other than the
+        entry, the output starts with the state before that instruction:
+        each known register and each memory operand's address. At a crash
+        address this names the field or argument a bad pointer came from
+    findings: comma list of the kinds above
+    displacement: field offset, e.g. 0x18; keeps findings mentioning +0x18
+    register: an input, as arg3 or a register (RDX means its entry value)
+    call_target: target substring; keeps call, pass and recursion findings
+    group_by_function: one row per function with counts per kind
+    max_results, result_offset, max_output_chars: paging as instruction_search
+  Without va every function is analysed; collection stops at 200000 findings.
+
+## ret_search
+List instruction sequences ending in ret, ret N, jmp reg or call reg with their effects, or decode a list of addresses.
+  analyze(operation="ret_search", file_path="/path/to/module.dll", query="pop rcx")
+  analyze(operation="ret_search", file_path="/path/to/module.dll",
+          register="RCX", findings="ret")              # sequences that change RCX
+  analyze(operation="ret_search", file_path="/path/to/module.dll",
+          va="0x180012a4c, 0x18003f1b0, 0x180001234")  # what runs from each address
+
+  Sequences may start inside another instruction: every byte before a
+  terminator is tried. Each row is printed once with its first address and a
+  count (x12); [reached] starts at an instruction the code itself reaches,
+  [unreached] elsewhere (inside an instruction, padding or data).
+  The effect, from a state where each register holds its own name and the
+  stack holds stack[0x0], stack[0x8], ...:
+    rcx=stack[0x0]       register set from the stack
+    rax=[rcx+0x8]        loaded through a register; ? when not known
+    [rax+0x10]=rcx       memory write
+    sp+0x10              stack pointer after the sequence; sp=rax when it is replaced
+    ret to stack[0x8]    where ret goes; jmp/call to rax for register terminators
+  va: image addresses as linked (rebase a live address to the image base),
+      comma-separated, for example the return addresses in a stack dump or a
+      malware sample; each is decoded until a terminator, a branch or count.
+
+  Parameters:
+    count: instructions before the terminator, default 6 (max 10); with va 16 (max 32)
+    findings: comma list of ret, jmp, call terminators
+    register: only sequences that change this register
+    query: substring of the instructions or the effect ("xchg rsp", "rcx=stack")
+    max_results, result_offset, max_output_chars: paging as instruction_search
+  Collection stops at 500000 distinct sequences.
 
 ## pe_info
 Parse PE headers (EXE/DLL): sections, imports with IAT slot VAs, exports and an RVA-to-file-offset table.

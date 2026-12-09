@@ -20,14 +20,14 @@ const (
 
 // AnalyzeInput defines parameters for the static binary analysis tool.
 type AnalyzeInput struct {
-	Operation string `json:"operation" jsonschema:"Operation: disassemble, instruction_search, pe_info, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest,required"`
+	Operation string `json:"operation" jsonschema:"Operation: disassemble, instruction_search, dataflow_search, ret_search, pe_info, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest,required"`
 	FilePath  string `json:"file_path,omitempty" jsonschema:"Binary file path. Relative paths use workspace/MCP root,required"`
 	Path      string `json:"path,omitempty" jsonschema:"Alias for file_path"`
 
 	// disassemble / function_at / follow_ptr parameters
 	Offset    int         `json:"offset,omitempty" jsonschema:"Byte offset to start from. Default: 0"`
-	VA        string      `json:"va,omitempty" jsonschema:"Virtual address: hex (0x140001000) or a symbol name (export, import, PDB/DWARF function or global; name+0x10 adds an offset). For disassemble, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, hexdump. Preferred over offset+base_addr. For decompile: function entries, up to 16 comma-separated."`
-	Count     int         `json:"count,omitempty" jsonschema:"Number of instructions (disassemble) or depth (follow_ptr). Default: 50/4, Max: 1000/10. For a large function, raise count or set stop_at_ret=true; if output hits the cap it prints a truncation note with a resume va to continue from."`
+	VA        string      `json:"va,omitempty" jsonschema:"Virtual address: hex (0x140001000) or a symbol name (export, import, PDB/DWARF function or global; name+0x10 adds an offset). For disassemble, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, hexdump, dataflow_search. Preferred over offset+base_addr. For decompile: function entries, up to 16 comma-separated. For ret_search: hex image addresses, comma-separated, to decode from each."`
+	Count     int         `json:"count,omitempty" jsonschema:"Number of instructions (disassemble) or depth (follow_ptr). Default: 50/4, Max: 1000/10. ret_search: instructions before the terminator, default 6 (max 10), with va 16 (max 32). For a large function, raise count or set stop_at_ret=true; if output hits the cap it prints a truncation note with a resume va to continue from."`
 	StopAtRet interface{} `json:"stop_at_ret,omitempty" jsonschema:"Stop disassembly at function return (RET/RETF). Confirms boundary via INT3/NOP padding or new prologue. For disassemble only: true or false. Default: false"`
 	ShowBytes interface{} `json:"show_bytes,omitempty" jsonschema:"disassemble: add each instruction's hex encoding column (for patching/signatures). Default false to save tokens"`
 	Mode      int         `json:"mode,omitempty" jsonschema:"CPU mode: 32 or 64. Default: 64"`
@@ -53,14 +53,14 @@ type AnalyzeInput struct {
 
 	// instruction_search parameters
 	Mnemonic        string `json:"mnemonic,omitempty" jsonschema:"Optional assembly mnemonic filter such as MOV, ADD, or CALL. For instruction_search"`
-	Register        string `json:"register,omitempty" jsonschema:"Optional explicit register operand filter such as R9D, EAX, or RCX. With displacement it also matches the base/index of that [reg+disp] operand, so register=RSP displacement=0xf8 finds [rsp+0xf8] (stack bases are otherwise skipped). For instruction_search"`
+	Register        string `json:"register,omitempty" jsonschema:"Optional explicit register operand filter such as R9D, EAX, or RCX. With displacement it also matches the base/index of that [reg+disp] operand, so register=RSP displacement=0xf8 finds [rsp+0xf8] (stack bases are otherwise skipped). For instruction_search. dataflow_search: an input as arg3 or a register (its entry value). ret_search: sequences that change this register"`
 	Immediate       string `json:"immediate,omitempty" jsonschema:"Optional immediate value filter in hex or decimal, e.g. 0x327 or 807. For instruction_search"`
-	Displacement    string `json:"displacement,omitempty" jsonschema:"Optional memory displacement filter (hex or decimal): instructions addressing [reg+0x410] style operands, e.g. who reads or writes a struct field at that offset. For instruction_search"`
+	Displacement    string `json:"displacement,omitempty" jsonschema:"Optional memory displacement filter (hex or decimal): instructions addressing [reg+0x410] style operands, e.g. who reads or writes a struct field at that offset. For instruction_search and dataflow_search"`
 	TraceScope      string `json:"trace_scope,omitempty" jsonschema:"Value tracing scope: seeded (default; functions holding the value as an immediate or read-only constant) or all (every function, also values computed from other constants; slower). For instruction_search"`
 	TraceValues     *bool  `json:"trace_values,omitempty" jsonschema:"Trace the immediate through bounded function-local register and stack data flow and report matching call arguments. Default: true when immediate is set. For instruction_search"`
-	CallTarget      string `json:"call_target,omitempty" jsonschema:"Optional case-insensitive call target symbol/address substring, e.g. DeviceApi or 0x140002000. Requires immediate value tracing. Defaults findings to call. For instruction_search"`
-	Findings        string `json:"findings,omitempty" jsonschema:"Result kind: all (default), call (CALL/tail-call value arguments only), or producer (direct instructions and value producers only). For instruction_search"`
-	GroupByFunction bool   `json:"group_by_function,omitempty" jsonschema:"instruction_search: list one row per function with its address and match counts."`
+	CallTarget      string `json:"call_target,omitempty" jsonschema:"Optional case-insensitive call target symbol/address substring, e.g. DeviceApi or 0x140002000. Requires immediate value tracing. Defaults findings to call. For instruction_search and dataflow_search"`
+	Findings        string `json:"findings,omitempty" jsonschema:"instruction_search: all (default), call (CALL/tail-call value arguments only), or producer (direct instructions and value producers only). dataflow_search: comma list of write, read, call, pass, return, compare, recursion (default all). ret_search: comma list of ret, jmp, call terminators"`
+	GroupByFunction bool   `json:"group_by_function,omitempty" jsonschema:"instruction_search, dataflow_search: list one row per function with its address and counts."`
 
 	// xref parameters
 	TargetVA    string `json:"target_va,omitempty" jsonschema:"Target address to find references to (hex or a symbol name), or inclusive range start when target_end_va is set. For xref operation."`
@@ -87,7 +87,7 @@ type AnalyzeInput struct {
 	AnnotationStatus string                `json:"annotation_status,omitempty" jsonschema:"hypothesis (default on set), confirmed, or rejected. User assessment, not engine validation. Also a list filter."`
 	Line             int                   `json:"line,omitempty" jsonschema:"1-based C-body L number from decompile line_numbers=true. Required with code_hash for annotation_kind=decompile."`
 	CodeHash         string                `json:"code_hash,omitempty" jsonschema:"SHA-256 C snapshot from decompile line_numbers=true. Changed snapshots show needs_review instead of attaching to another line."`
-	Query            string                `json:"query,omitempty" jsonschema:"annotation_list: literal case-insensitive substring in label/comment/subject/provenance/evidence (SQLite case folding is ASCII); max 512 bytes."`
+	Query            string                `json:"query,omitempty" jsonschema:"annotation_list: literal case-insensitive substring in label/comment/subject/provenance/evidence (SQLite case folding is ASCII); max 512 bytes. ret_search: case-insensitive substring of a sequence's instructions or effect, e.g. 'pop rcx' or 'rcx=stack'"`
 	LineNumbers      bool                  `json:"line_numbers,omitempty" jsonschema:"decompile: show C-body L numbers and code_hash for setting line annotations. Numbers exclude headers, notes and type definitions."`
 	annotations      map[string][]analysisAnnotation
 	annotationNotice string
@@ -118,6 +118,8 @@ type AnalyzeOutput struct {
 var validOperations = map[string]bool{
 	"disassemble":        true,
 	"instruction_search": true,
+	"dataflow_search":    true,
+	"ret_search":         true,
 	"pe_info":            true,
 	"elf_info":           true,
 	"macho_info":         true,
@@ -150,7 +152,7 @@ var validOperations = map[string]bool{
 // Handle dispatches to the appropriate operation.
 func Handle(ctx context.Context, req *mcp.CallToolRequest, input AnalyzeInput) (*mcp.CallToolResult, AnalyzeOutput, error) {
 	op := strings.ToLower(strings.TrimSpace(input.Operation))
-	allOps := "disassemble, instruction_search, pe_info, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest"
+	allOps := "disassemble, instruction_search, dataflow_search, ret_search, pe_info, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest"
 	if op == "" {
 		return errorResult("operation is required (" + allOps + ")")
 	}
@@ -251,6 +253,10 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input AnalyzeInput) (
 		result, err = opDisassembleContext(ctx, input)
 	case "instruction_search":
 		result, err = opInstructionSearch(input)
+	case "dataflow_search":
+		result, err = opDataflowSearch(input)
+	case "ret_search":
+		result, err = opRetSearch(input)
 	case "pe_info":
 		result, err = opPEInfo(input)
 	case "elf_info":
@@ -317,7 +323,7 @@ func Register(server *mcp.Server) {
 	common.SafeAddYieldingTool(server, &mcp.Tool{
 		Name: "analyze",
 		Description: `Static PE/ELF/Mach-O analysis; the file is never executed.
-Code: decompile (C, x86/x64 PE/ELF), disassemble, function_at, call_graph, xref, instruction_search (mnemonic/register/value queries; pattern_search is for encoded bytes).
+Code: decompile (C, x86/x64 PE/ELF), disassemble, function_at, call_graph, xref, instruction_search (mnemonic/register/value queries; pattern_search is for encoded bytes), dataflow_search (where a function's arguments and the fields read through them go; register origins at a crash address), ret_search (instruction sequences ending in ret/jmp reg/call reg with their effects; decode a list of return addresses).
 Data: type_info, struct_layout, follow_ptr, rtti_dump, vtable_scan, strings, hexdump, pattern_search.
 File: pe_info, elf_info, macho_info, entropy, overlay_detect, imphash, rich_header, resource_info, dwarf_info, bin_diff.
 Notes: annotation_set/list/delete/batch/suggest keep your labels and comments in a SQLite file and show them in disassemble/decompile output.

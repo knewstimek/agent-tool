@@ -1085,10 +1085,18 @@ type cgBinary struct {
 	layoutStarts map[uint32]bool
 	path         string               // the file, for DLLs beside it
 	imports      map[uint64]importRef // PE: IAT slot VA -> imported function
+	guardSlot    uint64               // PE: CFG dispatch pointer VA (call [slot] calls RAX); 0 if none
 	// purge caches the stack bytes a 32-bit callee pops (instruction_search).
 	purge   map[uint32]int
 	purgeMu sync.Mutex
-	closer  func()
+	// argUse caches the arguments each function reads (dataflow_search).
+	argUse   map[uint32]argUse
+	argUseMu sync.Mutex
+	// starts/frags: functionStarts, built once.
+	startsOnce sync.Once
+	starts     map[uint32]bool
+	frags      map[uint32][]funcRange
+	closer     func()
 }
 
 // cgOpenBinary tries PE, ELF, Mach-O in order and returns a cgBinary. A PE's
@@ -1258,6 +1266,7 @@ func cgOpenPE(path string, withPDB bool) (*cgBinary, error) {
 		layoutStarts:   layoutStarts,
 		path:           path,
 		imports:        peImports(f, imageBase, path),
+		guardSlot:      peGuardDispatchSlot(f),
 		closer:         func() { f.Close() },
 	}, nil
 }

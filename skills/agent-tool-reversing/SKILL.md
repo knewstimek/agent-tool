@@ -36,9 +36,11 @@ Do not read from the entry point. Start from evidence:
 | A message, path or format string | `xref target_text="..."` |
 | An API the code must call | IAT slot VA from `pe_info`, then `xref target_va=` |
 | A magic number, error code, packet id | `instruction_search immediate=`, add `call_target=` to see which calls receive it |
-| A struct field | `xref field="Class::member"` (debug types) or `instruction_search displacement=` |
+| A struct field | `xref field="Class::member"` (debug types) or `instruction_search displacement=`; `dataflow_search displacement=` for the functions storing an argument there |
+| A callback or virtual call through an argument | `dataflow_search findings=call` |
 | A C++ class | `vtable_scan`, then `rtti_dump` and `struct_layout` on its vtable |
-| A crash or trace address | `function_at` |
+| A crash or trace address | `function_at`, then `dataflow_search va=` for where each register's value came from |
+| A list of return addresses (stack dump, sample payload) | `ret_search va="0x...,0x..."` decodes what runs from each |
 
 ## 3. Read the code
 
