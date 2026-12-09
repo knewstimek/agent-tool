@@ -256,7 +256,8 @@ func (t *symTable) savedEntry(v abstractValue) bool {
 
 // argUse is which arguments a callee reads: bit i of regs is its i-th input
 // register (inputRegs), stack the stack argument slots up to the highest
-// read. An unknown part (indirect call, import) shows every location.
+// read. An unknown part (indirect call, missing DLL) shows every location,
+// stack slots marked argN?.
 type argUse struct {
 	regs                  uint32
 	stack                 int
@@ -281,7 +282,7 @@ func calleeArgUse(bin *cgBinary, target uint32) argUse {
 	if ok {
 		return u
 	}
-	u = computeArgUse(bin, target)
+	u = computeArgUse(bin, target, 0)
 	bin.argUseMu.Lock()
 	if bin.argUse == nil {
 		bin.argUse = map[uint32]argUse{}
@@ -293,20 +294,28 @@ func calleeArgUse(bin *cgBinary, target uint32) argUse {
 
 // computeArgUse runs the callee from its entry and records each input
 // register read (or passed on to a call) while it still holds its entry
-// value, and each stack argument slot accessed.
-func computeArgUse(bin *cgBinary, target uint32) argUse {
-	fn := findFunc(bin.funcTable, target)
-	if fn == nil || fn.begin != target || fn.owner != 0 {
+// value, and each stack argument slot accessed. A thunk (jmp through an
+// import slot) takes the imported function's use; depth bounds that chain.
+func computeArgUse(bin *cgBinary, target uint32, depth int) argUse {
+	fn, ok := functionRangeAt(bin, target)
+	if !ok {
 		return argUse{}
 	}
-	starts, frags := functionStarts(bin)
-	var budget atomic.Int64
-	budget.Store(argUseBudget)
 	mode := 32
 	if bin.is64 {
 		mode = 64
 	}
-	code, ok := decodeFunction(bin, *fn, frags[target], mode, starts, &budget)
+	if sec := sectionContainingRVA(bin.execSections, target); sec != nil {
+		if inst, err := x86asm.Decode(sec.data[target-sec.rva:], mode); err == nil && inst.Op == x86asm.JMP {
+			if ref, ok := importCalled(bin, inst, target); ok {
+				return importArgUse(bin.path, ref, bin.is64, depth)
+			}
+		}
+	}
+	starts, frags := functionStarts(bin)
+	var budget atomic.Int64
+	budget.Store(argUseBudget)
+	code, ok := decodeFunction(bin, fn, frags[target], mode, starts, &budget)
 	if !ok || budget.Load() <= 0 {
 		return argUse{}
 	}
@@ -360,6 +369,26 @@ func readsRegister(inst x86asm.Inst, family int) bool {
 	return false
 }
 
+// importCalled is the imported function a call or jmp at rva goes through
+// its import slot to.
+func importCalled(bin *cgBinary, inst x86asm.Inst, rva uint32) (importRef, bool) {
+	m, ok := inst.Args[0].(x86asm.Mem)
+	if !ok || m.Index != 0 || m.Segment != 0 {
+		return importRef{}, false
+	}
+	var slot uint64
+	switch {
+	case m.Base == x86asm.RIP:
+		slot = bin.imageBase + uint64(int64(rva)+int64(inst.Len)+m.Disp)
+	case m.Base == 0 && !bin.is64:
+		slot = uint64(uint32(m.Disp))
+	default:
+		return importRef{}, false
+	}
+	ref, ok := bin.imports[slot]
+	return ref, ok
+}
+
 // argUseAt is the argument use of the callee of the call at rva.
 func (d *dataflowFunc) argUseAt(rva uint32, inst x86asm.Inst) argUse {
 	var u argUse
@@ -367,6 +396,8 @@ func (d *dataflowFunc) argUseAt(rva uint32, inst x86asm.Inst) argUse {
 		if target := int64(rva) + int64(inst.Len) + int64(rel); target >= 0 && target <= 0xFFFFFFFF {
 			u = calleeArgUse(d.bin, uint32(target))
 		}
+	} else if ref, ok := importCalled(d.bin, inst, rva); ok {
+		u = importArgUse(d.bin.path, ref, d.bin.is64, 0)
 	}
 	if d.bin.is64 {
 		return u
@@ -719,11 +750,15 @@ func (d *dataflowFunc) call(rva uint32, inst x86asm.Inst, st *abstractState, ver
 		if a.family >= 0 && use.regsKnown && use.regs&(1<<(a.index-1)) == 0 {
 			continue
 		}
-		if a.family < 0 && (!use.stackKnown || a.index-regs > use.stack) {
+		if a.family < 0 && use.stackKnown && a.index-regs > use.stack {
 			continue
 		}
 		label := fmt.Sprintf("arg%d", a.index)
-		note(label, label, a.value)
+		if a.family < 0 && !use.stackKnown {
+			note(label+"?", label, a.value)
+		} else {
+			note(label, label, a.value)
+		}
 	}
 	if !d.bin.is64 { // thiscall / fastcall registers
 		for i, family := range []int{1, 2} {

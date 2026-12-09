@@ -312,10 +312,11 @@ Find where functions write, read, call, pass or return their arguments and field
     return     RAX/EAX at ret is input-derived (a void function may leave one there)
     compare    cmp/test of an input-derived value
     recursion  direct call to itself; lists the arguments passed unchanged
-  Call arguments list what the callee reads when it is a function of this
-  binary (x86: its ret N or the caller's add esp); for other calls every
-  argument register. An argument still holding its own entry value is not
-  listed.
+  Call arguments list what the callee reads: a function of this binary, or
+  an import read from its DLL beside the binary or in the system directory
+  (x86 also: ret N, the caller's add esp). When that is unknown (indirect
+  call, DLL not found) stack slots holding a value show as arg5?=: possibly
+  an argument. An argument still holding its own entry value is not listed.
   [confirmed] holds on every path; [possible] only on some path or loop iteration.
   A value stored to memory and read back, or returned by another function, is
   not followed.

@@ -1,6 +1,7 @@
 package analyze
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -110,6 +111,44 @@ func TestDataflowStaleArgumentsAreNotAPass(t *testing.T) {
 	bin := testSearchBinary(code, funcRange{begin: 0x1000, end: 0x100E})
 	if got := dataflowText(t, bin, &dataflowFilter{kinds: map[string]bool{"pass": true}}); got != "" {
 		t.Fatalf("unchanged entry registers reported as a pass:\n%s", got)
+	}
+}
+
+func TestDataflowUnknownCalleeMarksStackArguments(t *testing.T) {
+	code := []byte{
+		0x48, 0x83, 0xEC, 0x38, // sub rsp,0x38
+		0x48, 0x89, 0x54, 0x24, 0x20, // mov [rsp+0x20],rdx
+		0x48, 0x8B, 0x01, // mov rax,[rcx]
+		0xFF, 0x50, 0x08, // call [rax+0x8]: the callee's argument count is unknown
+		0x48, 0x83, 0xC4, 0x38, // add rsp,0x38
+		0xC3,
+	}
+	bin := testSearchBinary(code, funcRange{begin: 0x1000, end: 0x1014})
+	wantLine(t, dataflowText(t, bin, nil), "call [[arg1]+0x8] (vtable slot 1) with arg5?=arg2")
+}
+
+func TestDataflowJmpWithFrameAllocatedPassesNoStack(t *testing.T) {
+	code := []byte{
+		0x48, 0x83, 0xEC, 0x28, // sub rsp,0x28
+		0x48, 0x89, 0x54, 0x24, 0x30, // mov [rsp+0x30],rdx: the caller's area, not an argument
+		0x48, 0x8B, 0x49, 0x08, // mov rcx,[rcx+0x8]
+		0xE9, 0xEE, 0x00, 0x00, 0x00, // jmp 0x1100 with the frame still allocated
+	}
+	bin := testSearchBinary(code, funcRange{begin: 0x1000, end: 0x1012})
+	text := dataflowText(t, bin, nil)
+	wantLine(t, text, "with arg1=[arg1+0x8]")
+	if strings.Contains(text, "arg6") {
+		t.Fatalf("a jmp out of an allocated frame passed stack arguments:\n%s", text)
+	}
+}
+
+func TestDataflowImportArgumentsFromSystemDLL(t *testing.T) {
+	if systemDLLDir(0x8664) == "" {
+		t.Skip("needs the Windows system directory")
+	}
+	u := importArgUse(filepath.Join(systemDLLDir(0x8664), "x.exe"), importRef{dll: "KERNEL32.dll", name: "CreateFileW"}, true, 0)
+	if !u.regsKnown || !u.stackKnown || u.regs != 0xF || u.stack < 2 {
+		t.Fatalf("CreateFileW argument use through kernel32 -> kernelbase: %+v", u)
 	}
 }
 

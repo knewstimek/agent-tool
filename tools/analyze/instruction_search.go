@@ -1108,7 +1108,9 @@ func (c *callConv) arguments(state abstractState, tail bool) []callArg {
 		out = append(out, callArg{index: i + 1, family: family, value: state.regs[family]})
 	}
 	sp := state.regs[4]
-	if !sp.isStack() {
+	// A tail call has released the frame; a jmp out with the frame still
+	// allocated (into split-off code) passes nothing on the stack.
+	if !sp.isStack() || tail && sp.stack != 0 {
 		return out
 	}
 	base := c.callStack
