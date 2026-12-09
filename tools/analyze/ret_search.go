@@ -1,10 +1,6 @@
 package analyze
 
-// ret_search: short instruction sequences ending in ret, ret N, an indirect
-// jmp/call or a system call -- including ones that start inside other instructions -- each
-// with its effect on registers, memory and the stack pointer; or, for a list
-// of addresses (a captured return-address chain, a crash's jump target),
-// what runs from each.
+// ret_search (agent_tool_help analyze/ret_search).
 
 import (
 	"fmt"

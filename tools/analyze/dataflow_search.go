@@ -1,9 +1,6 @@
 package analyze
 
-// dataflow_search: where the values a function receives (argument registers,
-// stack arguments, and what it loads through them or from globals) end up --
-// memory writes and reads, call targets and arguments, the return value and
-// comparisons -- and, at one address, where each register's value came from.
+// dataflow_search (agent_tool_help analyze/dataflow_search).
 
 import (
 	"fmt"
