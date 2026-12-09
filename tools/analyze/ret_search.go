@@ -33,6 +33,7 @@ type retSeq struct {
 	kind    string // ret, jmp, call
 	changed uint32 // register families the sequence changes
 	count   int
+	reached bool // rva starts an instruction the code reaches
 }
 
 // retTerminatorAt prefilters the bytes of ret, ret N, jmp reg and call reg
@@ -187,11 +188,12 @@ func sequenceEffect(bin *cgBinary, insts []x86asm.Inst, va uint64) (string, uint
 }
 
 type retFilter struct {
-	kinds    map[string]bool
-	family   int // -1: any
-	query    string
-	depth    int
-	maxBytes int
+	kinds       map[string]bool
+	family      int // -1: any
+	query       string
+	depth       int
+	maxBytes    int
+	reachedOnly bool
 }
 
 func (f *retFilter) keep(s *retSeq) bool {
@@ -205,8 +207,13 @@ func (f *retFilter) keep(s *retSeq) bool {
 }
 
 // scanRetSequences finds the sequences ending at every terminator byte of
-// the executable sections, one entry per distinct text.
-func scanRetSequences(bin *cgBinary, f *retFilter) (map[string]*retSeq, bool) {
+// the executable sections, one entry per distinct text. Its address is the
+// lowest one where the code reaches the start, else the lowest of all.
+func scanRetSequences(bin *cgBinary, reachable *rvaBits, f *retFilter) (map[string]*retSeq, bool) {
+	isReached := func(rva uint32) bool { return reachable != nil && reachable.has(rva) }
+	better := func(rva uint32, reached bool, s *retSeq) bool {
+		return reached != s.reached && reached || reached == s.reached && rva < s.rva
+	}
 	mode := 32
 	if bin.is64 {
 		mode = 64
@@ -243,22 +250,29 @@ func scanRetSequences(bin *cgBinary, f *retFilter) (map[string]*retSeq, bool) {
 						continue
 					}
 					for s := max(0, p-f.maxBytes); s <= p; s++ {
+						rva := c.sec.rva + uint32(s)
+						reached := isReached(rva)
+						if f.reachedOnly && !reached {
+							continue
+						}
 						insts, ok := sequenceAt(c.sec.data, s, p, mode, f.depth)
 						if !ok {
 							continue
 						}
-						rva := c.sec.rva + uint32(s)
 						va := bin.imageBase + uint64(rva)
 						text := sequenceText(insts, va)
 						if seq, seen := found[text]; seen {
 							seq.count++
+							if better(rva, reached, seq) {
+								seq.rva, seq.reached = rva, reached
+							}
 							continue
 						}
 						if total.Load() >= maxRetSequences {
 							continue
 						}
 						effect, changed := sequenceEffect(bin, insts, va)
-						seq := &retSeq{rva: rva, text: text, effect: effect, kind: retTerminatorKind(insts[len(insts)-1]), changed: changed, count: 1}
+						seq := &retSeq{rva: rva, text: text, effect: effect, kind: retTerminatorKind(insts[len(insts)-1]), changed: changed, count: 1, reached: reached}
 						if f.keep(seq) {
 							found[text] = seq
 							total.Add(1)
@@ -274,7 +288,9 @@ func scanRetSequences(bin *cgBinary, f *retFilter) (map[string]*retSeq, bool) {
 		for text, s := range found {
 			if m, ok := merged[text]; ok {
 				m.count += s.count
-				m.rva = min(m.rva, s.rva)
+				if better(s.rva, s.reached, m) {
+					m.rva, m.reached = s.rva, s.reached
+				}
 			} else {
 				merged[text] = s
 			}
@@ -284,7 +300,7 @@ func scanRetSequences(bin *cgBinary, f *retFilter) (map[string]*retSeq, bool) {
 }
 
 func parseRetFilter(input AnalyzeInput, listMode bool) (*retFilter, error) {
-	f := &retFilter{family: -1, query: strings.ToLower(strings.TrimSpace(input.Query)), depth: defaultRetDepth}
+	f := &retFilter{family: -1, query: strings.ToLower(strings.TrimSpace(input.Query)), depth: defaultRetDepth, reachedOnly: input.ReachedOnly}
 	limit := maxRetDepth
 	if listMode {
 		f.depth, limit = defaultListDepth, maxListDepth
@@ -351,7 +367,7 @@ func opRetSearch(input AnalyzeInput) (string, error) {
 	if listMode {
 		return retSearchList(input, bin, filter, capacity, place)
 	}
-	seqs, capped := scanRetSequences(bin, filter)
+	seqs, capped := scanRetSequences(bin, sb.reachable, filter)
 	rows := make([]*retSeq, 0, len(seqs))
 	addresses := 0
 	for _, s := range seqs {
@@ -361,6 +377,9 @@ func opRetSearch(input AnalyzeInput) (string, error) {
 	sort.Slice(rows, func(i, j int) bool { return rows[i].rva < rows[j].rva })
 	var heading strings.Builder
 	fmt.Fprintf(&heading, "Sequences: %d distinct at %d addresses (up to %d instructions before ret/jmp reg/call reg)", len(rows), addresses, filter.depth)
+	if filter.reachedOnly {
+		heading.WriteString("; only starts the code reaches")
+	}
 	if capped {
 		fmt.Fprintf(&heading, "\nStopped collecting at %d sequences: narrow with findings, register or query.", maxRetSequences)
 	}

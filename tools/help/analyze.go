@@ -326,7 +326,8 @@ Find where functions write, read, call, pass or return their arguments and field
         address this names the field or argument a bad pointer came from
     findings: comma list of the kinds above
     displacement: field offset, e.g. 0x18; keeps findings mentioning +0x18
-    register: an input, as arg3 or a register (RDX means its entry value)
+    register: inputs to keep, comma-separated: arg3 or a register (RDX means
+              its entry value), e.g. "arg1,arg2"; omitted, every input
     call_target: target substring; keeps call, pass and recursion findings
     group_by_function: one row per function with counts per kind
     max_results, result_offset, max_output_chars: paging as instruction_search
@@ -342,8 +343,9 @@ List instruction sequences ending in ret, ret N, jmp reg or call reg with their 
 
   Sequences may start inside another instruction: every byte before a
   terminator is tried. Each row is printed once with its first address and a
-  count (x12); [reached] starts at an instruction the code itself reaches,
-  [unreached] elsewhere (inside an instruction, padding or data).
+  count (x12); [reached] starts at an instruction the code itself reaches
+  (the printed address is a reached one when any is), [unreached] elsewhere
+  (inside an instruction, padding or data).
   The effect, from a state where each register holds its own name and the
   stack holds stack[0x0], stack[0x8], ...:
     rcx=stack[0x0]       register set from the stack
@@ -360,6 +362,8 @@ List instruction sequences ending in ret, ret N, jmp reg or call reg with their 
     findings: comma list of ret, jmp, call terminators
     register: only sequences that change this register
     query: substring of the instructions or the effect ("xchg rsp", "rcx=stack")
+    reached_only: only starts the code reaches; drops sequences decoded from
+                  inside instructions, padding, data or packed bytes
     max_results, result_offset, max_output_chars: paging as instruction_search
   Collection stops at 500000 distinct sequences.
 

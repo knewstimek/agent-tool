@@ -43,11 +43,28 @@ func TestDataflowFieldWriteFromArgument(t *testing.T) {
 	if got := dataflowText(t, bin, &dataflowFilter{hasDisp: true, disp: 0x10}); got != "" {
 		t.Fatalf("displacement 0x10 should not match a write at +0x18:\n%s", got)
 	}
-	if got := dataflowText(t, bin, &dataflowFilter{hasDisp: true, disp: 0x18, root: "arg2"}); got == "" {
+	if got := dataflowText(t, bin, &dataflowFilter{hasDisp: true, disp: 0x18, roots: []string{"arg2"}}); got == "" {
 		t.Fatal("displacement 0x18 + input arg2 should match")
 	}
-	if got := dataflowText(t, bin, &dataflowFilter{root: "arg3"}); got != "" {
+	if got := dataflowText(t, bin, &dataflowFilter{roots: []string{"arg3"}}); got != "" {
 		t.Fatalf("input arg3 should not match:\n%s", got)
+	}
+	if got := dataflowText(t, bin, &dataflowFilter{roots: []string{"arg3", "arg2"}}); got == "" {
+		t.Fatal("either of arg3, arg2 should match a write of arg2")
+	}
+}
+
+func TestDataflowRegisterListParsing(t *testing.T) {
+	bin := testSearchBinary(nil)
+	f, err := parseDataflowFilter(AnalyzeInput{Register: "RCX, arg3,r9"}, bin)
+	if err != nil || strings.Join(f.roots, ",") != "arg1,arg3,arg4" {
+		t.Fatalf("roots %v err %v", f, err)
+	}
+	if f, err := parseDataflowFilter(AnalyzeInput{}, bin); err != nil || f.roots != nil {
+		t.Fatalf("omitted register must keep every input: %v %v", f, err)
+	}
+	if _, err := parseDataflowFilter(AnalyzeInput{Register: "arg1,RBX"}, bin); err == nil || !strings.Contains(err.Error(), "rbx") {
+		t.Fatalf("RBX is not an input on Windows x64: %v", err)
 	}
 }
 

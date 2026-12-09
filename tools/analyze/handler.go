@@ -53,13 +53,14 @@ type AnalyzeInput struct {
 
 	// instruction_search parameters
 	Mnemonic        string `json:"mnemonic,omitempty" jsonschema:"Optional assembly mnemonic filter such as MOV, ADD, or CALL. For instruction_search"`
-	Register        string `json:"register,omitempty" jsonschema:"Optional explicit register operand filter such as R9D, EAX, or RCX. With displacement it also matches the base/index of that [reg+disp] operand, so register=RSP displacement=0xf8 finds [rsp+0xf8] (stack bases are otherwise skipped). For instruction_search. dataflow_search: an input as arg3 or a register (its entry value). ret_search: sequences that change this register"`
+	Register        string `json:"register,omitempty" jsonschema:"Optional explicit register operand filter such as R9D, EAX, or RCX. With displacement it also matches the base/index of that [reg+disp] operand, so register=RSP displacement=0xf8 finds [rsp+0xf8] (stack bases are otherwise skipped). For instruction_search. dataflow_search: inputs to keep, comma-separated, as arg3 or a register (its entry value); omit for every input. ret_search: sequences that change this register"`
 	Immediate       string `json:"immediate,omitempty" jsonschema:"Optional immediate value filter in hex or decimal, e.g. 0x327 or 807. For instruction_search"`
 	Displacement    string `json:"displacement,omitempty" jsonschema:"Optional memory displacement filter (hex or decimal): instructions addressing [reg+0x410] style operands, e.g. who reads or writes a struct field at that offset. For instruction_search and dataflow_search"`
 	TraceScope      string `json:"trace_scope,omitempty" jsonschema:"Value tracing scope: seeded (default; functions holding the value as an immediate or read-only constant) or all (every function, also values computed from other constants; slower). For instruction_search"`
 	TraceValues     *bool  `json:"trace_values,omitempty" jsonschema:"Trace the immediate through bounded function-local register and stack data flow and report matching call arguments. Default: true when immediate is set. For instruction_search"`
 	CallTarget      string `json:"call_target,omitempty" jsonschema:"Optional case-insensitive call target symbol/address substring, e.g. DeviceApi or 0x140002000. Requires immediate value tracing. Defaults findings to call. For instruction_search and dataflow_search"`
 	Findings        string `json:"findings,omitempty" jsonschema:"instruction_search: all (default), call (CALL/tail-call value arguments only), or producer (direct instructions and value producers only). dataflow_search: comma list of write, read, call, pass, return, compare, recursion (default all). ret_search: comma list of ret, jmp, call terminators"`
+	ReachedOnly     bool   `json:"reached_only,omitempty" jsonschema:"ret_search: only sequences starting at an instruction the code reaches (drops starts inside instructions, padding and data). Default false"`
 	GroupByFunction bool   `json:"group_by_function,omitempty" jsonschema:"instruction_search, dataflow_search: list one row per function with its address and counts."`
 
 	// xref parameters

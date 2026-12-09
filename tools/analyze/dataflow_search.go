@@ -390,7 +390,7 @@ type dataflowFilter struct {
 	kinds      map[string]bool // nil: every kind
 	hasDisp    bool
 	disp       int64
-	root       string
+	roots      []string // inputs a finding must mention one of; nil: any
 	callTarget string
 }
 
@@ -425,15 +425,19 @@ func parseDataflowFilter(input AnalyzeInput, bin *cgBinary) (*dataflowFilter, er
 		}
 		f.hasDisp, f.disp = true, int64(v)
 	}
-	if r := strings.ToLower(strings.TrimSpace(input.Register)); r != "" {
+	t := newSymTable(bin)
+	for _, r := range strings.Split(strings.ToLower(input.Register), ",") {
+		r = strings.TrimSpace(r)
+		if r == "" {
+			continue
+		}
 		var n int
-		t := newSymTable(bin)
 		if _, err := fmt.Sscanf(r, "arg%d", &n); err == nil && n > 0 && fmt.Sprintf("arg%d", n) == r {
-			f.root = r
+			f.roots = append(f.roots, r)
 		} else if family, _, ok := parseGPRName(r); ok && t.isInputReg(family) {
-			f.root = t.entryName(family)
+			f.roots = append(f.roots, t.entryName(family))
 		} else {
-			return nil, fmt.Errorf("dataflow_search register: %q is not an input; use arg1, arg2, ... or an argument register (%s)", input.Register, t.conv.name)
+			return nil, fmt.Errorf("dataflow_search register: %q is not an input; use arg1, arg2, ... or an argument register (%s), comma-separated", r, t.conv.name)
 		}
 	}
 	return f, nil
@@ -453,8 +457,8 @@ func (f *dataflowFilter) String() string {
 	if f.hasDisp {
 		parts = append(parts, fmt.Sprintf("displacement=%#x", f.disp))
 	}
-	if f.root != "" {
-		parts = append(parts, "input="+f.root)
+	if f.roots != nil {
+		parts = append(parts, "input="+strings.Join(f.roots, ","))
 	}
 	if f.callTarget != "" {
 		parts = append(parts, "call_target="+f.callTarget)
@@ -487,7 +491,7 @@ func (d *dataflowFunc) add(rva uint32, kind, text string, m *flowMentions) {
 	if f.hasDisp && !slices.Contains(m.offs, f.disp) {
 		return
 	}
-	if f.root != "" && !slices.Contains(m.roots, f.root) {
+	if f.roots != nil && !slices.ContainsFunc(f.roots, func(r string) bool { return slices.Contains(m.roots, r) }) {
 		return
 	}
 	d.tc.add(rva, text, false, kind)

@@ -10,8 +10,33 @@ func retRows(t *testing.T, bin *cgBinary, f *retFilter) map[string]*retSeq {
 	if f.depth == 0 {
 		f.depth, f.maxBytes, f.family = defaultRetDepth, defaultRetDepth*5, -1
 	}
-	seqs, _ := scanRetSequences(bin, f)
+	seqs, _ := scanRetSequences(bin, nil, f)
 	return seqs
+}
+
+func TestRetSearchReachedOnlyAndReachedRepresentative(t *testing.T) {
+	code := []byte{
+		0xB8, 0x00, 0x41, 0x59, 0xC3, // mov eax,0xc3594100: pop rcx ; ret inside it (unreached)
+		0xC3,
+		0x59, 0xC3, // 0x1006: pop rcx ; ret as real code
+	}
+	bin := testSearchBinary(code, funcRange{begin: 0x1000, end: 0x1006}, funcRange{begin: 0x1006, end: 0x1008})
+	reachable, _, _ := analyzeInstructionReachability(bin)
+	f := &retFilter{family: -1, depth: defaultRetDepth, maxBytes: defaultRetDepth * 5}
+	all, _ := scanRetSequences(bin, reachable, f)
+	if s := all["pop rcx ; ret"]; s == nil || s.rva != 0x1006 || !s.reached || s.count != 2 {
+		t.Fatalf("the reached copy must represent the sequence: %+v", s)
+	}
+	f.reachedOnly = true
+	only, _ := scanRetSequences(bin, reachable, f)
+	if only["pop r9 ; ret"] != nil || only["pop rcx ; ret"] == nil {
+		t.Fatalf("reached_only kept an unreached start or lost a reached one: %v", only)
+	}
+	for text, s := range only {
+		if !s.reached {
+			t.Fatalf("unreached %q kept", text)
+		}
+	}
 }
 
 func TestRetSearchFindsSequenceInsideAnotherInstruction(t *testing.T) {
