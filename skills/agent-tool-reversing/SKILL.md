@@ -22,7 +22,7 @@ then `toolbox(operation="call", tool="analyze", arguments={...})`.
 1. `pe_info` / `elf_info` / `macho_info`: architecture, image base, sections, imports.
 2. `entropy`, `overlay_detect`: a code section above 7 bits/byte is packed or
    encrypted. Static analysis of it is meaningless; read the unpacked code from
-   the running process with memtool instead.
+   the running process with memtool instead (`wait_open` catches it as it starts).
 3. Know what names you have. A PDB beside a PE, embedded DWARF and IL2CPP
    metadata are applied automatically. Output full of `FUN_...` means no debug
    info: navigate by strings, imports and RTTI (`vtable_scan`).
@@ -41,6 +41,7 @@ Do not read from the entry point. Start from evidence:
 | A C++ class | `vtable_scan`, then `rtti_dump` and `struct_layout` on its vtable |
 | A crash or trace address | `function_at`, then `dataflow_search va=` for where each register's value came from |
 | A list of return addresses (stack dump, sample payload) | `ret_search va="0x...,0x..."` decodes what runs from each |
+| Short sequences ending in ret or an indirect jump that change a register or the stack pointer | `ret_search register=` or `query=` |
 
 ## 3. Read the code
 
@@ -74,7 +75,9 @@ Do not read from the entry point. Start from evidence:
 
 Static results use the image's linked addresses; a running process is relocated.
 Runtime address = loaded module base + (VA - image base). Take the loaded base
-from debug `modules` (memtool `regions` shows mapped files on Linux).
+from debug `modules` (memtool `regions` shows mapped files on Linux). Addresses
+from a live process (crash, stack dump) go back the other way before static
+calls; `ret_search` takes them as is with `base_addr`.
 
 - memtool: `read` / `disasm` at the relocated address to confirm code or data,
   `read_chain` to resolve several pointer chains in one call, `search` then
