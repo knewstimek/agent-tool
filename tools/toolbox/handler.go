@@ -380,7 +380,7 @@ func profileSelection(profile string) ([]string, []string, bool) {
 	}
 	var names, groups []string
 	if base == "core-lite" {
-		names = []string{"edit", "grep", "read", "write"}
+		names = []string{"calc", "edit", "grep", "read", "write"}
 	} else {
 		var ok bool
 		groups, ok = profileGroups(base)

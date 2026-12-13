@@ -14,7 +14,7 @@ Built-in tools in AI coding agents (Claude Code, Cursor, Codex, etc.) have known
 
 - **Tab indentation breaks**: LLMs output spaces, but your project uses tabs. The built-in Edit tool writes spaces as-is, corrupting your indentation style.
 - **Encoding corruption**: Editing EUC-KR, Shift-JIS, or GB18030 files silently converts them to UTF-8, breaking legacy projects.
-- **Too many separate tools**: Making the agent find, install, and configure Redis CLI, MySQL client, SSH client, etc. is tedious and error-prone. agent-tool bundles 40 tools into one binary and exposes them on demand through compact profiles.
+- **Too many separate tools**: Making the agent find, install, and configure Redis CLI, MySQL client, SSH client, etc. is tedious and error-prone. agent-tool bundles 43 tools into one binary and exposes them on demand through compact profiles.
 - **No reverse engineering support**: Built-in tools can't disassemble binaries, inspect PE/ELF headers, find function boundaries, or search cross-references. agent-tool includes static binary analysis (disassembly, decompilation to C with PDB/DWARF types, xref, function detection), a DAP debugger, and CheatEngine-style memory tools -- giving your agent full reverse engineering capabilities.
 - **Network censorship**: In some countries, government-level web filtering breaks plain `curl`/`wget` requests. agent-tool uses ECH (Encrypted Client Hello) and DoH (DNS over HTTPS) by default to work around these restrictions.
 
@@ -26,11 +26,9 @@ Claude Code, Codex CLI, Cursor, Windsurf, Cline, Gemini CLI, and any MCP-compati
 
 ## LLM-efficient by default
 
-The default `core` profile exposes only 11 schemas (including `toolbox`) instead of
-all 40. In a protocol-level measurement this reduced the serialized tool list from
-about 74 KB (`full`) to 15 KB. For the smallest steady-state context, start with
-`--profile core-lite`; its five schemas are about 6.4 KB and expose only `read`,
-`write`, `edit`, `grep`, and `toolbox`. Use
+The default `core` profile exposes 12 tools including `calc` and `toolbox`.
+For the smallest tool list, start with `--profile core-lite` to expose only
+`read`, `write`, `edit`, `grep`, `calc`, and `toolbox`. Use
 `toolbox(operation="describe", tool="ssh", compact=true, tool_operation="execute")`
 to load only one operation's fields and required list, then invoke it through
 `toolbox(operation="call", tool="ssh", arguments={...})`. The gateway does not
@@ -346,10 +344,10 @@ agent-tool --profile core+copy+delete+ssh+wintool
 agent-tool --fallback-encoding EUC-KR
 ```
 
-Profiles are presets: `core-lite` (read/write/edit/grep/toolbox), `core` (11
+Profiles are presets: `core-lite` (read/write/edit/grep/calc/toolbox), `core` (12
 schemas), `coding` (core plus broader file/build/shell tools), `remote`, `analysis`,
 and `full`. Append `+tool` names to a preset for a custom initial inventory;
-for example, `core+copy+delete+ssh+wintool` exposes 15 tools while leaving analysis
+for example, `core+copy+delete+ssh+wintool` exposes 16 tools while leaving analysis
 and other remote tools behind the gateway. The same syntax works in
 `AGENT_TOOL_PROFILE` and toolbox `operation=profile`. Unknown tools or empty
 components reject the whole selection before any tools are registered.

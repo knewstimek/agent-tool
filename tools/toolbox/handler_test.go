@@ -18,7 +18,7 @@ import (
 
 func TestProfilesStayCompactAndComposable(t *testing.T) {
 	names, groups, ok := profileSelection("core-lite")
-	if !ok || len(groups) != 0 || strings.Join(names, ",") != "edit,grep,read,write" {
+	if !ok || len(groups) != 0 || strings.Join(names, ",") != "calc,edit,grep,read,write" {
 		t.Fatalf("core-lite profile = names:%v groups:%v ok:%v", names, groups, ok)
 	}
 	if groups, ok := profileGroups("core"); !ok || len(groups) != 1 || groups[0] != "core" {
@@ -36,6 +36,7 @@ func TestCoreLiteEnablesOnlyFrequentTools(t *testing.T) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "test"}, nil)
 	registered := map[string]int{}
 	specs := []Spec{
+		{Name: "calc", Group: "core", Register: func() { registered["calc"]++ }},
 		{Name: "edit", Group: "core", Register: func() { registered["edit"]++ }},
 		{Name: "grep", Group: "core", Register: func() { registered["grep"]++ }},
 		{Name: "read", Group: "core", Register: func() { registered["read"]++ }},
@@ -46,7 +47,7 @@ func TestCoreLiteEnablesOnlyFrequentTools(t *testing.T) {
 	if err := m.EnableProfile("core-lite"); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"edit", "grep", "read", "write"} {
+	for _, name := range []string{"calc", "edit", "grep", "read", "write"} {
 		if registered[name] != 1 {
 			t.Fatalf("%s registration count = %d", name, registered[name])
 		}
@@ -62,7 +63,7 @@ func TestCompositeProfilesEnableOnlySelectedExtras(t *testing.T) {
 		registered := map[string]int{}
 		specs := []Spec{}
 		for name, group := range map[string]string{
-			"read": "core", "edit": "core", "copy": "file", "delete": "file",
+			"calc": "core", "read": "core", "edit": "core", "copy": "file", "delete": "file",
 			"ssh": "remote", "sftp": "remote", "wintool": "windows", "analyze": "analysis",
 		} {
 			name := name
@@ -79,7 +80,7 @@ func TestCompositeProfilesEnableOnlySelectedExtras(t *testing.T) {
 			t.Fatal(err)
 		}
 		active, _ := m.inventory()
-		if strings.Join(active, ",") != "copy,delete,edit,read,ssh,toolbox,wintool" {
+		if strings.Join(active, ",") != "calc,copy,delete,edit,read,ssh,toolbox,wintool" {
 			t.Fatalf("unexpected composite profile tools: %v", active)
 		}
 		for _, name := range []string{"read", "edit", "copy", "delete", "ssh", "wintool"} {

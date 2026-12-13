@@ -14,7 +14,7 @@ AI 코딩 에이전트(Claude Code, Cursor, Codex 등)의 내장 도구에는 �
 
 - **탭 들여쓰기 깨짐**: LLM은 공백을 출력하지만, 프로젝트는 탭을 사용. 내장 Edit는 공백을 그대로 써서 들여쓰기 스타일이 망가짐.
 - **인코딩 손상**: EUC-KR, Shift-JIS, GB18030 파일을 편집하면 조용히 UTF-8로 변환되어 레거시 프로젝트가 깨짐.
-- **도구가 너무 분산됨**: Redis CLI, MySQL/SSH 클라이언트를 따로 찾고 설정하는 과정은 번거롭고 오류가 잦음. agent-tool은 40개 도구를 한 바이너리로 통합하고 compact 프로필과 고정 toolbox gateway로 필요할 때 호출함.
+- **도구가 너무 분산됨**: Redis CLI, MySQL/SSH 클라이언트를 따로 찾고 설정하는 과정은 번거롭고 오류가 잦음. agent-tool은 43개 도구를 한 바이너리로 통합하고 compact 프로필과 고정 toolbox gateway로 필요할 때 호출함.
 - **리버스 엔지니어링 지원 부재**: 내장 도구로는 바이너리 디스어셈블, PE/ELF 헤더 분석, 함수 경계 탐지, 크로스 레퍼런스 검색이 불가능. agent-tool은 정적 바이너리 분석(디스어셈블리, PDB/DWARF 타입을 적용한 C 디컴파일, xref, 함수 탐지), DAP 디버거, CheatEngine 스타일 메모리 도구를 포함 -- 에이전트에게 완전한 리버스 엔지니어링 능력을 부여.
 - **네트워크 검열**: 일부 국가에서 정부 수준의 웹 필터링으로 `curl`/`wget` 요청이 차단됨. agent-tool은 ECH (Encrypted Client Hello)와 DoH (DNS over HTTPS)를 기본 활성화하여 이런 제한을 우회.
 
@@ -26,10 +26,9 @@ Claude Code, Codex CLI, Cursor, Windsurf, Cline, Gemini CLI 및 모든 MCP 호�
 
 ## LLM 친화적 기본 동작
 
-기본 `core` 프로필은 40개 전체 스키마 대신 `toolbox`를 포함한 11개만 노출합니다.
-실제 MCP 프로토콜 측정에서 직렬화된 도구 목록은 `full` 약 74KB에서 약 15KB로
-줄었습니다. 상시 컨텍스트를 최소화하려면 `--profile core-lite`로 약 6.4KB인
-`read`, `write`, `edit`, `grep`, `toolbox`만 노출할 수 있습니다. `toolbox(operation="describe", tool="ssh", compact=true,
+기본 `core` 프로필은 `calc`와 `toolbox`를 포함한 도구 12개를 노출합니다.
+`--profile core-lite`로 시작하면 `read`, `write`, `edit`, `grep`, `calc`, `toolbox`만
+노출합니다. `toolbox(operation="describe", tool="ssh", compact=true,
 tool_operation="execute")`로 한 operation에 필요한 필드와 required 목록만 확인한 뒤
 `toolbox(operation="call", tool="ssh", arguments={...})`로
 호출할 수 있습니다. 이 gateway는 동적 도구 목록 갱신에 의존하지 않아 Codex 같은
@@ -344,10 +343,10 @@ agent-tool --profile core+copy+delete+ssh+wintool
 agent-tool --fallback-encoding EUC-KR
 ```
 
-프로필: `core-lite`(read/write/edit/grep/toolbox), `core`(11개 스키마),
+프로필: `core-lite`(read/write/edit/grep/calc/toolbox), `core`(12개 스키마),
 `coding`, `remote`, `analysis`, `full`.
 프리셋에 `+도구명`을 붙여 초기 목록을 조합할 수 있습니다.
-`core+copy+delete+ssh+wintool`은 15개를 노출하며 분석·기타 원격 도구는
+`core+copy+delete+ssh+wintool`은 16개를 노출하며 분석·기타 원격 도구는
 게이트웨이로 사용합니다. `AGENT_TOOL_PROFILE`과 toolbox `operation=profile`도
 같은 구문을 지원합니다. 알 수 없는 도구나 빈 구성 요소가 있으면 등록 전에 거부합니다.
 실행 중에는 클라이언트와 무관하게 동작하는 `toolbox` gateway를 우선 사용합니다.
