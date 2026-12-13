@@ -193,7 +193,7 @@ func main() {
 		&mcp.ServerOptions{
 			Instructions: `Encoding-aware file, system, remote, data, and analysis tools. File operations preserve detected encoding/line endings and honor .editorconfig.
 
-The default core profile exposes common file/search tools. core-lite exposes only read, write, edit, grep, calc, and toolbox. For other tools, call toolbox describe with compact=true and tool_operation when available, then toolbox call; reuse schema_handle. Large outputs are bounded and pageable. Relative paths use MCP roots.
+The default core profile exposes calc and common file/search tools. core-lite exposes only read, write, edit, grep, calc, and toolbox. For other tools, call toolbox describe with compact=true and tool_operation when available, then toolbox call; reuse schema_handle. Large outputs are bounded and pageable. Relative paths use MCP roots.
 
 Groups: core, file, coding, system, remote, data, analysis, windows. Use agent_tool_help (through toolbox in core-lite) for detailed guidance.`,
 		},

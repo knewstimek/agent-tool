@@ -47,6 +47,7 @@ Local relative paths resolve against an explicit workspace, then the MCP client 
 
 | Tool | Description | Status |
 |------|-------------|--------|
+| **Calc** | Exact integer arithmetic for addresses and offsets with hexadecimal and decimal results. See `agent_tool_help(topic="tools/calc")`. | ✅ |
 | **Edit** | String replacement with smart indentation and encoding preservation (supports dry_run) | ✅ |
 | **Read** | Encoding-aware, line-numbered reading. Defaults to 400 lines/32K chars, reports truncation and exact `next_offset`, safely handles very long lines, optional SHA-256. Flexible offset and MCP ImageContent support | ✅ |
 | **Write** | Encoding-aware file creation/overwrite | ✅ |

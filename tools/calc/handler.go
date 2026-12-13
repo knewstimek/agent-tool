@@ -19,7 +19,7 @@ type Output struct {
 }
 
 func Register(server *mcp.Server) {
-	common.SafeAddTool(server, &mcp.Tool{Name: "calc", Description: "Always use calc for address and offset arithmetic. Returns exact HEX and DEC per line. Division truncates toward zero. No 64-bit wraparound."}, Handle)
+	common.SafeAddTool(server, &mcp.Tool{Name: "calc", Description: "Always use calc for address and offset arithmetic. Returns exact hex and decimal results up to 256 bits without wrapping. Division truncates toward zero."}, Handle)
 }
 
 func Handle(_ context.Context, _ *mcp.CallToolRequest, in Input) (*mcp.CallToolResult, Output, error) {

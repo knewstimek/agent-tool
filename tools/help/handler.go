@@ -176,6 +176,7 @@ directory_alias (through toolbox) registers session-only @name/subpath reference
 - Fallback encoding: ` + common.GetFallbackEncoding() + `
 
 ## Available Tools
+- calc: Calculate addresses and offsets in hex and decimal
 - edit: String replacement with smart indentation + encoding preservation (supports dry_run)
 - read: Encoding-aware file reading with line range support
 - write: Encoding-aware file creation/overwrite
@@ -327,6 +328,15 @@ func helpTools() string {
 
 memtool, wintool and codegraph have their own topics; analyze and debug have
 longer guides under topic="analyze" and topic="debug".
+
+## calc
+Evaluate integer expressions and return each result in hex and decimal.
+calc(expression="0x1000 + 32") returns 0x1000 + 32 = 0x1020 (4128).
+Use 0x for hex. Bare numbers are decimal. Use parentheses or C precedence
+with + - * / % ~ & ^ | << >>. Division truncates toward zero.
+Values and intermediate results can use up to 256 bits. Shifts accept 0..255.
+For unsigned 64-bit wraparound, mask the result with & 0xFFFFFFFFFFFFFFFF.
+Send up to 64 expressions, one per line, within 4096 bytes.
 
 ## edit
 Replace text in a file with smart indentation and encoding preservation.
