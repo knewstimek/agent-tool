@@ -1,100 +1,76 @@
 ---
 name: agent-tool-reversing
-description: Reverse-engineer native binaries (PE/ELF/Mach-O) with the agent-tool MCP server - decompile and disassemble functions, find what references a string, address or struct field, map C++ classes, and inspect or patch a running process. Use when asked to analyze, reverse, decompile, disassemble or patch an executable, DLL, shared object or game client, to explain a crash address, or to find where a value, string or function is used in a binary.
+description: Use agent-tool MCP for native PE, ELF and Mach-O analysis. Find references, trace values, decompile or disassemble functions, interpret crash addresses and check live process state.
 ---
 
-# Reverse engineering with agent-tool
+# Native binary analysis with agent-tool
 
-Order of work and judgment calls for the `analyze` (static), `memtool` (live
-memory) and `debug` (DAP debugger) tools. Parameters are not repeated here; read
-them from the server so they match the installed version:
+Use `analyze` directly when exposed. Otherwise describe just the operation
+you need, then call it through `toolbox` as shown here.
 
-    agent_tool_help(topic="analyze")             index of every operation
-    agent_tool_help(topic="analyze/decompile")   one operation in full
-    agent_tool_help(topic="memtool")             agent_tool_help(topic="debug")
+    toolbox(operation="describe", tool="analyze", compact=true, tool_operation="disassemble")
+    toolbox(operation="call", tool="analyze", arguments={...})
 
-If `analyze` is not exposed as a direct tool, go through `toolbox`:
-`toolbox(operation="describe", tool="analyze", compact=true, tool_operation="decompile")`,
-then `toolbox(operation="call", tool="analyze", arguments={...})`.
+Read `agent_tool_help(topic="analyze/<operation>")` for version-specific options.
 
-## 1. Orient, once per binary
+## Choose a starting point
 
-1. `pe_info` / `elf_info` / `macho_info`: architecture, image base, sections, imports.
-2. `entropy`, `overlay_detect`: a code section above 7 bits/byte is packed or
-   encrypted. Static analysis of it is meaningless; read the unpacked code from
-   the running process with memtool instead (`wait_open` catches it as it starts).
-3. Know what names you have. A PDB beside a PE, embedded DWARF and IL2CPP
-   metadata are applied automatically. Output full of `FUN_...` means no debug
-   info: navigate by strings, imports and RTTI (`vtable_scan`).
-
-## 2. Find the code from something observable
-
-Do not read from the entry point. Start from evidence:
-
-| You have | Call |
+| Evidence or goal | First call |
 |---|---|
-| A message, path or format string | `xref target_text="..."` |
-| An API the code must call | IAT slot VA from `pe_info`, then `xref target_va=` |
-| A magic number, error code, packet id | `instruction_search immediate=`, add `call_target=` to see which calls receive it |
-| A struct field | `xref field="Class::member"` (debug types) or `instruction_search displacement=`; `dataflow_search displacement=` for the functions storing an argument there |
-| A callback or virtual call through an argument | `dataflow_search findings=call` |
-| A C++ class | `vtable_scan`, then `rtti_dump` and `struct_layout` on its vtable |
-| A crash or trace address | `function_at`, then `dataflow_search va=` for where each register's value came from |
-| A list of return addresses (stack dump, sample payload) | `ret_search va="0x...,0x..."` decodes what runs from each |
-| Short sequences ending in ret or an indirect jump that change a register or the stack pointer | `ret_search register=` or `query=` |
+| Unknown image | `pe_info`, `elf_info` or `macho_info` for architecture, image base, sections and imports |
+| Known message or partial name | `xref target_text=` for uses, `strings pattern=` for regex matches |
+| Address or imported API | `xref target_va=` with the address, symbol or IAT slot |
+| Byte signature | `pattern_search` |
+| Constant | `instruction_search immediate=` to trace uses, `trace_values=false` for direct hits |
+| Struct field | `xref field="Class::member"` with debug types, otherwise `instruction_search displacement=` |
+| Argument flow or register origin | `dataflow_search` with a field offset or the instruction VA |
+| C++ class | `vtable_scan`, then `rtti_dump` or `struct_layout` |
+| Crash address | Convert to image coordinates, then `function_at` on PE. Verify heuristic starts against the listing |
 
-## 3. Read the code
+Use `rva` for image-relative addresses and `offset` for on-disk bytes.
+For a live VA, get the module base with `debug modules` and subtract it
+from the live VA. For a stack sample, `ret_search` accepts live addresses
+with `base_addr`. Pass generated names like `sub_140001000` as hex VAs.
 
-- Search and xref hits already name their function (`; in sub_140008070+0x47`):
-  use that start. `sub_<hex>` and `FUN_<hex>` are generated names, not symbols;
-  pass the hex address (`va="0x140008070"`).
-- A bare address (crash, trace, pointer) goes through `function_at` first. Build
-  only on `confidence` exact or high; `heuristic-misaligned` is a wrong start.
-- `decompile` is the default way to read. Pass related functions together (up to
-  16 in one `va`, comma-separated) instead of one call each; symbols work where
-  addresses do (`va="Player::TakeDamage"`).
-- `disassemble` when exact instructions matter: patch sites, byte signatures
-  (`show_bytes=true`), flags and calling-convention details, or when the C looks wrong.
-- `call_graph` before decompiling neighbours blindly; `type_info` for a type the
-  C names but did not print.
-- Imports print by name (`CreateFileW(...)`), also delay-loaded ones. An import
-  by ordinal is named from the DLL beside the binary or in the Windows system
-  folder; `Ordinal_<n>` remains when that DLL is not on this machine (`pe_info`
-  shows which DLL it is).
-- When decompile struggles:
-  - `halt_baddata()`, "flow out of bounds" or "Flow exceeded maximum allowable
-    instructions" mean obfuscation. Establish the real branch directions
-    (debugger trace or disassembly) and pass them as `assume_branches`.
-  - C that stops right after a call that should return: `noreturn_verify=true`.
-  - A timeout: retry that one function with a larger `timeout_sec`.
-- To search across every function, build a corpus once with the CLI
-  (`agent-tool decompile-all`, run in the background through procexec) and grep
-  the JSONL, rather than decompiling function by function.
+## Narrow the result before reading it
 
-## 4. Confirm at runtime
+Check these filters before writing a one-off disassembly script.
 
-Static results use the image's linked addresses; a running process is relocated.
-Runtime address = loaded module base + (VA - image base). Take the loaded base
-from debug `modules` (memtool `regions` shows mapped files on Linux). Addresses
-from a live process (crash, stack dump) go back the other way before static
-calls; `ret_search` takes them as is with `base_addr`.
+- For known x86 spans, use one `disassemble ranges` call with per-range
+  `include`, `exclude` and `before`. Use `show_bytes` for exact encodings.
+- To find functions across an image, use `instruction_search`. Comma-separated
+  displacements match any offset. Use `group_by_function` for counts.
+  To require both fields and see calls anywhere in each matching function,
+  use `displacement="0x10,0x20"` with
+  `function_summary={"all_displacements":true,"show":"CALL","limit":3}`.
+  This view uses reached instructions. Check candidate hits separately
+  in the ordinary search before drawing conclusions from an empty summary.
+- Read logic with `decompile` (up to 16 related entries per call). Use
+  `call_graph` to choose neighbours and `type_info` for missing types.
+  Check surprising C against the instructions. High entropy or a failed
+  decode alone cannot establish packing or obfuscation.
+- For repeated full-image C searches, build a corpus once with
+  `agent-tool decompile-all`. For a few functions, keep the query scoped.
 
-- memtool: `read` / `disasm` at the relocated address to confirm code or data,
-  `read_chain` to resolve several pointer chains in one call, `search` then
-  `filter` to locate a value, `write` to patch.
-- debug: breakpoints, registers and stepping when the path taken matters.
-- Do not launch an unknown or possibly malicious sample to answer what static
-  analysis can answer; ask the user before running one.
+## Reuse work
 
-## 5. Keep what you learn
+Keep the default output for reading. For filtering, paging or chaining,
+request `output_format="json"` on the first call. Read `analyze/results`
+for address formats and row fields.
 
-A finding you will need again belongs in an annotation, not only in the chat:
-`annotation_set` with `va`, a `comment`, `annotation_status` (hypothesis until
-confirmed) and `evidence`. Saved notes are printed inside later `disassemble`
-and `decompile` output. Use one `annotations_path` per project, pass it on
-every call, and save several notes at once with `annotation_batch`.
+- To read the next page, pass `result_id` and copy `next_offset` into
+  `result_offset`. Check `partial` before claiming coverage.
+- For another analysis, pass the ID as `from_result`. Use `result_index` for one
+  addressed row in `disassemble`. Search the saved function set with
+  `instruction_search` or `dataflow_search`, or send entries to `decompile`.
+  Reuse the same file and session. Rerun the source query if the ID expires.
 
-## Reporting
+## Verify and report
 
-For each claim say whether it was read from code (operation and address),
-inferred, or confirmed at runtime. Give addresses as VAs with the function name.
+Use `memtool` for live reads and `debug` to check which path ran. Get permission before
+running an unknown sample. Only change process state when authorized.
+
+Report the function, address and evidence. Separate inference from static
+and runtime observations. For durable findings use `annotation_set` or
+`annotation_batch` with evidence and status. Keep the same `annotations_path`
+when reading annotated code.
