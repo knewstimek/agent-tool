@@ -68,6 +68,14 @@ func opInstructionSearch(input AnalyzeInput) (string, error) {
 		return "", err
 	}
 
+	var summary *summaryFilter
+	if input.FunctionSummary != nil {
+		summary, err = parseSummaryFilter(input, spec)
+		if err != nil {
+			return "", err
+		}
+	}
+
 	sb0, err := loadSearchBinary(input.FilePath)
 	if err != nil {
 		return "", err
@@ -75,6 +83,10 @@ func opInstructionSearch(input AnalyzeInput) (string, error) {
 	bin := sb0.bin
 	if bin.arch != "x86" && bin.arch != "x64" {
 		return "", fmt.Errorf("instruction_search currently supports x86/x64 binaries (got %s)", bin.arch)
+	}
+
+	if summary != nil {
+		return summary.render(input, spec, sb0), nil
 	}
 
 	traceValues := spec.hasImmediate

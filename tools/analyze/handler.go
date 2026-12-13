@@ -46,11 +46,11 @@ type AnalyzeInput struct {
 	// pe_info / elf_info / macho_info parameters
 	Section        string `json:"section,omitempty" jsonschema:"Filter by section name (e.g. '.text', '.rdata'). Empty = show all"`
 	RVA            string `json:"rva,omitempty" jsonschema:"RVA to convert to file offset (hex string, e.g. '0x36A20'). For pe_info and annotation_set/list; annotations resolve RVA from the PE image base"`
-	ResultOffset   int    `json:"result_offset,omitempty" jsonschema:"Paging offset: row index for annotation_list and instruction_search; import index for pe_info; character offset for disassemble, decompile and type_info. Default: 0"`
+	ResultOffset   int    `json:"result_offset,omitempty" jsonschema:"Paging offset: row index for annotation_list and instruction_search; import index for pe_info; character offset for strings, disassemble, decompile and type_info. Default: 0"`
 	MaxOutputChars int    `json:"max_output_chars,omitempty" jsonschema:"Maximum returned text characters for paged analysis output. Default: 32768, Max: 131072. Annotation writes require at least 256; large write results return a short success receipt."`
 
 	// pattern_search parameters
-	Pattern string `json:"pattern,omitempty" jsonschema:"Hex byte pattern with ?? wildcards (e.g. '4D 5A ?? ?? 50 45'). For pattern_search"`
+	Pattern string `json:"pattern,omitempty" jsonschema:"pattern_search: hex bytes with ?? wildcards (e.g. '4D 5A ?? ?? 50 45'). strings: regex on printable runs before max_results, e.g. (?i)error|warning"`
 
 	// instruction_search parameters
 	Mnemonic        string `json:"mnemonic,omitempty" jsonschema:"Optional assembly mnemonic filter such as MOV, ADD, or CALL. For instruction_search"`
@@ -63,6 +63,8 @@ type AnalyzeInput struct {
 	Findings        string `json:"findings,omitempty" jsonschema:"instruction_search: all (default), call (CALL/tail-call value arguments only), or producer (direct instructions and value producers only). dataflow_search: comma list of write, read, call, pass, return, compare, recursion (default all). ret_search: comma list of ret, jmp, call, sys terminators"`
 	ReachedOnly     bool   `json:"reached_only,omitempty" jsonschema:"ret_search: only sequences starting at an instruction the code reaches (drops starts inside instructions, padding and data). Default false"`
 	GroupByFunction bool   `json:"group_by_function,omitempty" jsonschema:"instruction_search, dataflow_search: list one row per function with its address and counts."`
+
+	FunctionSummary *FunctionSummary `json:"function_summary,omitempty" jsonschema:"instruction_search: select functions by reached instructions and show other mnemonics from each. Implies grouping, no value tracing."`
 
 	// xref parameters
 	TargetVA    string `json:"target_va,omitempty" jsonschema:"Target address to find references to (hex or a symbol name), or inclusive range start when target_end_va is set. For xref operation."`
@@ -160,6 +162,9 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input AnalyzeInput) (
 	}
 	if !validOperations[op] {
 		return errorResult(fmt.Sprintf("unknown operation: %s (available: %s)", op, allOps))
+	}
+	if input.FunctionSummary != nil && op != "instruction_search" {
+		return errorResult("function_summary requires operation=instruction_search")
 	}
 	if input.Ranges != nil && op != "disassemble" {
 		return errorResult("ranges requires operation=disassemble")
@@ -327,7 +332,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input AnalyzeInput) (
 func Register(server *mcp.Server) {
 	common.SafeAddYieldingTool(server, &mcp.Tool{
 		Name:        "analyze",
-		Description: `Inspect PE/ELF/Mach-O files without executing them. Decompile x86/x64 PE/ELF to C. Use disassemble with ranges for filtered x86 listings with context, instruction_search for whole-image operand searches and pattern_search for bytes. va accepts hex or a symbol. See agent_tool_help topic="analyze/<operation>".`,
+		Description: `Inspect PE/ELF/Mach-O files without executing them. Decompile x86/x64 PE/ELF to C. Use disassemble with ranges for filtered x86 listings with context, instruction_search for operand searches (function_summary to see calls in matching functions) and pattern_search for bytes. va accepts hex or a symbol. See agent_tool_help topic="analyze/<operation>".`,
 	}, Handle)
 }
 

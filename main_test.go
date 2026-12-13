@@ -63,6 +63,26 @@ func connectTestServer(t *testing.T, server *mcp.Server) *mcp.ClientSession {
 	return peer
 }
 
+func TestFunctionSummaryMCP(t *testing.T) {
+	path, err := filepath.Abs("tools/analyze/testdata/pdb/fixture_x64.exe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := fullSession(t).CallTool(t.Context(), &mcp.CallToolParams{Name: "analyze", Arguments: map[string]any{
+		"operation": "instruction_search", "file_path": path, "mnemonic": "RET", "max_results": 1,
+		"function_summary": map[string]any{"show": "ret", "limit": 1},
+	}})
+	if err != nil || result.IsError {
+		t.Fatalf("instruction_search function_summary: %v %v", result, err)
+	}
+	text := result.Content[0].(*mcp.TextContent).Text
+	for _, want := range []string{"rva=", ": ret", "Shown 1 of", "result_offset=1"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q: %.500s", want, text)
+		}
+	}
+}
+
 func TestDisassembleRangesMCP(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sample.bin")
 	if err := os.WriteFile(path, []byte{0x90, 0xe8, 0, 0, 0, 0, 0xcc}, 0600); err != nil {

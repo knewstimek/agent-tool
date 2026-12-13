@@ -190,7 +190,7 @@ func TestCompactDescribeFiltersByTargetOperationAndReusesHandle(t *testing.T) {
 		t.Fatalf("instruction_search describe failed: result=%v err=%v", instructionSearch, err)
 	}
 	instructionText := instructionSearch.Content[0].(*mcp.TextContent).Text
-	for _, want := range []string{`"operation"`, `"file_path"`, `"mnemonic"`, `"register"`, `"immediate"`, `"call_target"`, `"findings"`, `"trace_values"`, `"result_offset"`, `"max_output_chars"`, `"group_by_function"`, `"required":["operation","file_path"]`} {
+	for _, want := range []string{`"operation"`, `"file_path"`, `"mnemonic"`, `"register"`, `"immediate"`, `"call_target"`, `"findings"`, `"trace_values"`, `"result_offset"`, `"max_output_chars"`, `"group_by_function"`, `"function_summary"`, `"all_displacements"`, `"required":["operation","file_path"]`} {
 		if !strings.Contains(instructionText, want) {
 			t.Fatalf("instruction_search compact schema omitted %s: %s", want, instructionText)
 		}
@@ -219,6 +219,7 @@ func TestCompactDescribeSupportsFrequentDeferredOperations(t *testing.T) {
 	}{
 		{tool: "copy", operation: "copy", want: []string{`"source"`, `"destination"`, `"overwrite"`, `"required":["source","destination"]`}, unwanted: []string{`"src"`, `"dst"`}},
 		{tool: "mysql", operation: "query", want: []string{`"host"`, `"user"`, `"query"`, `"max_rows"`, `"required":["host","user","query"]`}},
+		{tool: "analyze", operation: "strings", want: []string{`"pattern"`, `"encoding"`, `"max_output_chars"`, `"result_offset"`}, unwanted: []string{`"function_summary"`}},
 		{tool: "analyze", operation: "disassemble", want: []string{`"operation"`, `"const":"disassemble"`, `Fixed operation: disassemble`, `"file_path"`, `"va"`, `"ranges"`, `"include"`, `"stop_at_ret"`}, unwanted: []string{`"pattern"`, `"file_path_b"`, `"target_va"`}},
 		{tool: "analyze", operation: "annotation_set", want: []string{`"annotation_kind"`, `"annotations_path"`, `"comment"`, `"rva"`, `"code_hash"`, `"line"`, `"annotation_patch"`, `"expected_revision"`, `"evidence"`, `"anchor_text"`, `"provenance"`}, unwanted: []string{`"mnemonic"`, `"file_path_b"`}},
 		{tool: "analyze", operation: "annotation_batch", want: []string{`"batch"`, `"expected_revision"`, `"evidence"`, `"required":["operation","file_path","batch"]`}, unwanted: []string{`"mnemonic"`, `"query"`}},

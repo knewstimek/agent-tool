@@ -5,6 +5,7 @@ import (
 	"debug/pe"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -57,6 +58,17 @@ const (
 // opStrings extracts printable strings from a binary file.
 // Supports ASCII (0x20-0x7E) and UTF-8 modes.
 func opStrings(input AnalyzeInput) (string, error) {
+	var pattern *regexp.Regexp
+	if input.Pattern != "" {
+		if len(input.Pattern) > 512 {
+			return "", fmt.Errorf("strings pattern exceeds 512 bytes")
+		}
+		var err error
+		pattern, err = regexp.Compile(input.Pattern)
+		if err != nil {
+			return "", fmt.Errorf("invalid strings pattern: %w", err)
+		}
+	}
 	// strings reads entire file into memory -- enforce size limit
 	maxSize := int64(common.GetMaxFileSize())
 	if fi, err := os.Stat(input.FilePath); err == nil && fi.Size() > maxSize {
@@ -86,111 +98,82 @@ func opStrings(input AnalyzeInput) (string, error) {
 		enc = "ascii"
 	}
 
-	// PE VA mapping: show VA alongside file offset for PE files
-	mapper := tryPEMapper(input.FilePath)
-	defer mapper.close()
-
-	var sb strings.Builder
-	var found int
-
-	switch enc {
-	case "ascii":
-		found = extractASCII(data, minLen, maxRes, mapper, &sb)
-	case "utf8", "utf-8":
-		found = extractUTF8(data, minLen, maxRes, mapper, &sb)
-	default:
+	if enc != "ascii" && enc != "utf8" && enc != "utf-8" {
 		return "", fmt.Errorf("unsupported encoding: %s (use ascii or utf8)", enc)
 	}
-
-	sb.WriteString(fmt.Sprintf("\n(%d strings found, min_length=%d, encoding=%s)", found, minLen, enc))
-	if found >= maxRes {
-		sb.WriteString(fmt.Sprintf(" -- truncated at max_results=%d", maxRes))
+	mapper := tryPEMapper(input.FilePath)
+	defer mapper.close()
+	limit := input.MaxOutputChars
+	if limit <= 0 {
+		limit = defaultAnalyzeOutputChars
 	}
-
-	return sb.String(), nil
-}
-
-// extractASCII finds runs of printable ASCII characters (0x20-0x7E).
-func extractASCII(data []byte, minLen, maxRes int, mapper *peVAMapper, sb *strings.Builder) int {
+	var out strings.Builder
+	skip, left := input.ResultOffset, limit
+	// Avoid copying a long printable run just to return one page of it.
+	write := func(p []byte) bool {
+		start := 0
+		for start < len(p) && skip > 0 {
+			_, n := utf8.DecodeRune(p[start:])
+			start += n
+			skip--
+		}
+		end := start
+		for end < len(p) && left > 0 {
+			_, n := utf8.DecodeRune(p[end:])
+			end += n
+			left--
+		}
+		out.Write(p[start:end])
+		return end == len(p)
+	}
 	found := 0
-	start := -1
-
-	for i, b := range data {
-		if b >= 0x20 && b <= 0x7E {
-			if start < 0 {
-				start = i
-			}
-		} else {
-			if start >= 0 {
-				length := i - start
-				if length >= minLen {
-					writeStringEntry(sb, start, string(data[start:i]), mapper)
-					found++
-					if found >= maxRes {
-						return found
-					}
+	more := false
+	for i := 0; i < len(data); {
+		start, chars := i, 0
+		for i < len(data) {
+			b := data[i]
+			if b >= 0x20 && b <= 0x7e {
+				i++
+			} else if enc != "ascii" {
+				r, n := utf8.DecodeRune(data[i:])
+				if r == utf8.RuneError || !isPrintableRune(r) {
+					break
 				}
-				start = -1
+				i += n
+			} else {
+				break
 			}
+			chars++
 		}
-	}
-	// Handle string at end of file
-	if start >= 0 {
-		length := len(data) - start
-		if length >= minLen {
-			writeStringEntry(sb, start, string(data[start:]), mapper)
-			found++
+		raw := data[start:i]
+		i++
+		if chars < minLen || (pattern != nil && !pattern.Match(raw)) {
+			continue
 		}
-	}
-	return found
-}
-
-// extractUTF8 finds runs of valid UTF-8 characters (excluding control chars).
-// This catches non-ASCII strings like CJK, Cyrillic, etc.
-func extractUTF8(data []byte, minLen, maxRes int, mapper *peVAMapper, sb *strings.Builder) int {
-	found := 0
-	start := -1
-	charCount := 0 // count in runes, not bytes
-	i := 0
-
-	for i < len(data) {
-		r, size := utf8.DecodeRune(data[i:])
-		// Valid UTF-8 rune that is printable (not control, not replacement)
-		if r != utf8.RuneError && size > 0 && isPrintableRune(r) {
-			if start < 0 {
-				start = i
-				charCount = 0
-			}
-			charCount++
-			i += size
-		} else {
-			if start >= 0 && charCount >= minLen {
-				writeStringEntry(sb, start, string(data[start:i]), mapper)
-				found++
-				if found >= maxRes {
-					return found
-				}
-			}
-			start = -1
-			charCount = 0
-			i++
+		if found == maxRes {
+			more = true
+			break
 		}
-	}
-	if start >= 0 && charCount >= minLen {
-		writeStringEntry(sb, start, string(data[start:]), mapper)
+		prefix := fmt.Sprintf("0x%06x", start)
+		if va := mapper.toVA(start); va != "" {
+			prefix += " (" + va + ")"
+		}
+		if !write([]byte(prefix+": ")) || !write(raw) || !write([]byte("\n")) {
+			return out.String() + fmt.Sprintf("\n... [continue with result_offset=%d]\n", input.ResultOffset+limit), nil
+		}
 		found++
 	}
-	return found
-}
-
-// writeStringEntry formats a string entry with optional VA mapping for PE files.
-func writeStringEntry(sb *strings.Builder, fileOff int, s string, mapper *peVAMapper) {
-	va := mapper.toVA(fileOff)
-	if va != "" {
-		sb.WriteString(fmt.Sprintf("0x%06x (%s): %s\n", fileOff, va, s))
-	} else {
-		sb.WriteString(fmt.Sprintf("0x%06x: %s\n", fileOff, s))
+	summary := fmt.Sprintf("\n(%d strings found, min_length=%d, encoding=%s)", found, minLen, enc)
+	if more {
+		summary += fmt.Sprintf(" -- truncated at max_results=%d", maxRes)
 	}
+	if !write([]byte(summary)) {
+		return out.String() + fmt.Sprintf("\n... [continue with result_offset=%d]\n", input.ResultOffset+limit), nil
+	}
+	if out.Len() == 0 {
+		return fmt.Sprintf("result_offset %d is past the end of the strings output", input.ResultOffset), nil
+	}
+	return out.String(), nil
 }
 
 // isPrintableRune returns true for printable characters (excluding ASCII control chars).

@@ -257,7 +257,7 @@ Static call graph around a root function: callers, data references and a callee 
     max_results: nodes to visit (default 200, max 500)
 
 ## instruction_search
-Find x86/x64 instructions by mnemonic, register, immediate or memory displacement, and trace a constant into call arguments.
+Find x86/x64 instructions by operand, trace constants into calls or list selected instructions in matching functions.
   analyze(operation="instruction_search", file_path="/path/to/module.dll",
           mnemonic="MOV", register="R9D", immediate="0x327")
   analyze(operation="instruction_search", file_path="/path/to/module.dll",
@@ -266,6 +266,20 @@ Find x86/x64 instructions by mnemonic, register, immediate or memory displacemen
           displacement="0x10,0x20", group_by_function=true)  # functions using either field
   analyze(operation="instruction_search", file_path="/path/to/module.dll",
           register="RSP", displacement="0xf8")          # stack bases only when named
+
+  analyze(operation="instruction_search", file_path="sample.exe",
+          displacement="0x10,0x20", function_summary={"all_displacements":true,
+          "show":"CALL,CMP", "limit":3, "entry_rvas":"1000-2000,3000-4000"})
+
+  function_summary selects known functions by reached instructions only.
+  Each row gives entry VA, RVA, size in bytes and first matching VA.
+  all_displacements requires every listed offset in the same function;
+  separate instructions can satisfy them. max_bytes includes split fragments.
+  entry_rvas filters function starts by hex RVA intervals (end excluded).
+  show lists examples from anywhere in each selected function, even before
+  the match. limit applies per mnemonic (default 4, max 16). Omit show for
+  addresses and sizes. Omit tracing options; immediate matches directly.
+  Use group_by_function alone for counts including candidates and traces.
 
   No byte encoding is needed. Every hit names its function
   ("; in Class::Method+0x41") and is labelled:
@@ -428,13 +442,16 @@ Parse Mach-O binaries: load commands, segments, sections and imports (every arch
     section: show one section
 
 ## strings
-Extract printable strings with their file offsets (and VAs for PE).
-  analyze(operation="strings", file_path="/path/to/binary", min_length=6, max_results=100)
+Extract printable strings with file offsets, PE VAs and an optional regex filter.
+  analyze(operation="strings", file_path="/path/to/binary", min_length=6, pattern="(?i)error|warning", max_results=100)
 
   Output: offset (VA): "string". Pass the text to xref target_text to find the
   code that uses it.
 
   Parameters:
+    pattern: regex on each printable run before max_results (max 512 bytes).
+             Returns the full matching run. Use (?i) for case-insensitive search.
+    max_output_chars / result_offset: character pages within max_results
     min_length: minimum string length (default 4)
     max_results: default 500, max 2000
     encoding: ascii (default, bytes 0x20-0x7E) or utf8 (multi-byte aware)

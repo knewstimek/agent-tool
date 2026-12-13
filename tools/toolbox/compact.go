@@ -35,7 +35,7 @@ var compactOperationShapes = map[string]map[string]operationShape{
 			required: []string{"operation", "file_path"},
 		},
 		"instruction_search": {
-			fields:   []string{"operation", "file_path", "mnemonic", "register", "immediate", "displacement", "call_target", "findings", "trace_values", "trace_scope", "max_results", "result_offset", "max_output_chars", "group_by_function"},
+			fields:   []string{"operation", "file_path", "mnemonic", "register", "immediate", "displacement", "call_target", "findings", "trace_values", "trace_scope", "max_results", "result_offset", "max_output_chars", "group_by_function", "function_summary"},
 			required: []string{"operation", "file_path"},
 		},
 		"dataflow_search": {
@@ -52,7 +52,7 @@ var compactOperationShapes = map[string]map[string]operationShape{
 		},
 		"elf_info":       {fields: []string{"operation", "file_path", "section"}, required: []string{"operation", "file_path"}},
 		"macho_info":     {fields: []string{"operation", "file_path", "section"}, required: []string{"operation", "file_path"}},
-		"strings":        {fields: []string{"operation", "file_path", "min_length", "max_results", "encoding"}, required: []string{"operation", "file_path"}},
+		"strings":        {fields: []string{"operation", "file_path", "min_length", "max_results", "encoding", "pattern", "result_offset", "max_output_chars"}, required: []string{"operation", "file_path"}},
 		"hexdump":        {fields: []string{"operation", "file_path", "offset", "va", "length"}, required: []string{"operation", "file_path"}},
 		"pattern_search": {fields: []string{"operation", "file_path", "pattern", "max_results"}, required: []string{"operation", "file_path", "pattern"}},
 		"entropy":        fileOnlyAnalyzeShape(),
