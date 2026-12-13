@@ -14,7 +14,7 @@ import (
 
 type ConvertInput struct {
 	FromEncoding string `json:"from_encoding,omitempty" jsonschema:"Source charset override, e.g. CP949; overrides .editorconfig, existing BOM takes priority"`
-	FilePath     string `json:"file_path,omitempty" jsonschema:"File to convert. Relative paths use workspace/MCP root"`
+	FilePath     string `json:"file_path,omitempty" jsonschema:"File to convert"`
 	Path         string `json:"path,omitempty" jsonschema:"Alias for file_path"`
 	ToEncoding   string `json:"to_encoding" jsonschema:"Target encoding. Examples: UTF-8, UTF-8-BOM, EUC-KR, Shift_JIS, ISO-8859-1"`
 }
@@ -103,9 +103,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input ConvertInput) (
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "convert_encoding",
-		Description: `Converts a file's encoding to a different character set.
-from_encoding overrides source detection hints; an existing BOM takes priority.
-Supports: UTF-8, UTF-8-BOM, EUC-KR/CP949, Shift_JIS, ISO-8859-1, UTF-16LE/BE, ASCII, Windows-1252, Big5, GBK, GB18030 (GB2312 is treated as GBK).`,
+		Description: `Convert file encoding. A BOM takes precedence over from_encoding. GB2312 maps to GBK.`,
 	}, Handle)
 }
 

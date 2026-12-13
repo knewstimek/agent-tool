@@ -38,16 +38,16 @@ const maxImageSize = 20 * 1024 * 1024
 const readHashThreshold = 10 * 1024 * 1024 // 10MB
 
 type ReadInput struct {
-	Encoding       string `json:"encoding,omitempty" jsonschema:"Charset override, e.g. EUC-KR or Shift_JIS; overrides .editorconfig, BOM takes priority"`
+	Encoding       string `json:"encoding,omitempty" jsonschema:"Charset override. Priority: BOM, encoding, .editorconfig"`
 	FilePath       string `json:"file_path,omitempty" jsonschema:"Workspace-relative, absolute, or @name/subpath (directory_alias)"`
 	Path           string `json:"path,omitempty" jsonschema:"Alias for file_path"`
-	Offset         any    `json:"offset,omitempty" jsonschema:"Start line: 1-based integer, negative from end, 'start-end', or [start,end]; default 1"`
-	Limit          *int   `json:"limit,omitempty" jsonschema:"Line limit; default 400. Use 0 or all=true for no line cap"`
+	Offset         any    `json:"offset,omitempty" jsonschema:"1-based line, negative from end, 'start-end' or [start,end] (default 1)"`
+	Limit          *int   `json:"limit,omitempty" jsonschema:"Lines (default 400, 0 or all=true for unlimited)"`
 	StartLine      *int   `json:"start_line,omitempty" jsonschema:"Alias for offset"`
 	EndLine        *int   `json:"end_line,omitempty" jsonschema:"Inclusive end with start_line"`
 	All            bool   `json:"all,omitempty" jsonschema:"Disable line cap; character cap remains"`
-	MaxOutputChars int    `json:"max_output_chars,omitempty" jsonschema:"Output character cap; default 32768, min 256, max 131072"`
-	MaxLineChars   int    `json:"max_line_chars,omitempty" jsonschema:"Per-line character cap; default 4000, max 32768"`
+	MaxOutputChars int    `json:"max_output_chars,omitempty" jsonschema:"Chars (default 32768, range 256..131072)"`
+	MaxLineChars   int    `json:"max_line_chars,omitempty" jsonschema:"Chars per line (default 4000, max 32768)"`
 	IncludeHash    *bool  `json:"include_hash,omitempty" jsonschema:"Include SHA-256; default true"`
 }
 
@@ -414,7 +414,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input ReadInput) (*mc
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name:        "read",
-		Description: `Read text with line numbers or return raster images as ImageContent. Detects common encodings; SVG stays text. Text is bounded and reports truncation/next_offset. Use offset/limit to page; relative paths use the workspace or MCP root.`,
+		Description: `Read numbered text or raster images (ImageContent). SVG stays text. On truncation pass next_offset as offset.`,
 	}, Handle)
 }
 

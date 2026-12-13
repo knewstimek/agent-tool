@@ -18,14 +18,14 @@ import (
 )
 
 type GlobInput struct {
-	Pattern        string `json:"pattern" jsonschema:"Glob pattern to match files (e.g. **/*.go or src/**/*.ts)"`
-	Path           string `json:"path,omitempty" jsonschema:"Directory to search. Defaults to configured workspace, MCP client root, or current directory"`
-	RelativePaths  *bool  `json:"relative_paths,omitempty" jsonschema:"Return paths relative to the search directory. Default: true"`
-	Limit          int    `json:"limit,omitempty" jsonschema:"Maximum paths returned per page. Default: 200, Max: 5000"`
-	MaxOutputChars int    `json:"max_output_chars,omitempty" jsonschema:"Maximum returned text characters. Default: 32768, Max: 131072"`
-	Cursor         string `json:"cursor,omitempty" jsonschema:"Opaque continuation cursor returned by a previous glob call"`
-	IncludeHidden  bool   `json:"include_hidden,omitempty" jsonschema:"Traverse hidden directories. Explicit hidden roots are always searched. Default: false"`
-	IncludeIgnored bool   `json:"include_ignored,omitempty" jsonschema:"Include paths excluded by .gitignore/.ignore or the common generated/vendor policy. Default: false"`
+	Pattern        string `json:"pattern" jsonschema:"File glob, e.g. **/*.go"`
+	Path           string `json:"path,omitempty" jsonschema:"Search root (default workspace, MCP root or cwd)"`
+	RelativePaths  *bool  `json:"relative_paths,omitempty" jsonschema:"Relative to search root (default true)"`
+	Limit          int    `json:"limit,omitempty" jsonschema:"Paths per page (default 200, max 5000)"`
+	MaxOutputChars int    `json:"max_output_chars,omitempty" jsonschema:"Total chars (default 32768, max 131072)"`
+	Cursor         string `json:"cursor,omitempty" jsonschema:"Previous next_cursor"`
+	IncludeHidden  bool   `json:"include_hidden,omitempty" jsonschema:"Traverse hidden dirs (default false except explicit roots)"`
+	IncludeIgnored bool   `json:"include_ignored,omitempty" jsonschema:"Include .gitignore/.ignore and generated/vendor exclusions (default false)"`
 }
 
 type GlobOutput struct {
@@ -313,11 +313,7 @@ func decodeGlobCursor(value string) (globCursor, error) {
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "glob",
-		Description: `Finds files matching a glob pattern.
-Supports ** recursive matching and sorts results by modification time (newest first).
-Defaults to 200 workspace-relative paths and 32768 characters per page.
-Skips hidden paths and paths excluded by root .gitignore/.ignore or the common generated/vendor policy unless explicitly included.
-Returns total/has_more/truncated metadata and an opaque next_cursor.`,
+		Description: `Find files by glob, newest first. Skips hidden and ignored/generated paths by default. Resume with next_cursor.`,
 	}, Handle)
 }
 

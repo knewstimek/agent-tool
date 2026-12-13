@@ -17,8 +17,8 @@ const maxDiffLines = 50000
 type DiffInput struct {
 	EncodingA string `json:"encoding_a,omitempty" jsonschema:"Charset override for file_a; overrides .editorconfig, BOM takes priority"`
 	EncodingB string `json:"encoding_b,omitempty" jsonschema:"Charset override for file_b; overrides .editorconfig, BOM takes priority"`
-	FileA     string `json:"file_a,omitempty" jsonschema:"First file. Relative paths use workspace/MCP root"`
-	FileB     string `json:"file_b,omitempty" jsonschema:"Second file. Relative paths use workspace/MCP root"`
+	FileA     string `json:"file_a,omitempty" jsonschema:"First file"`
+	FileB     string `json:"file_b,omitempty" jsonschema:"Second file"`
 	// Aliases for compatibility
 	PathA          string `json:"path_a,omitempty" jsonschema:"Alias for file_a"`
 	PathB          string `json:"path_b,omitempty" jsonschema:"Alias for file_b"`
@@ -167,12 +167,7 @@ func trimFinalTerminator(s string) string {
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "diff",
-		Description: `Compares two files and outputs a unified diff.
-Encoding-aware: auto-detects file encoding before comparison.
-encoding_a/encoding_b override per-file charset hints. context_lines=0 produces no context.
-Identical decoded text with different raw encodings/BOMs is distinguished from identical bytes.
-Lines are compared with their endings normalized; files differing only in line endings or a trailing newline say so explicitly instead of returning an empty diff.
-Max 50,000 lines per file for changed-text diffs; identical decoded text bypasses that diff limit. Output defaults to 32768 characters and visibly reports truncation.`,
+		Description: `Compare decoded files as a unified diff. Reports encoding, BOM and newline-only differences separately. Changed text is limited to 50000 lines per file.`,
 	}, Handle)
 }
 

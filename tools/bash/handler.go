@@ -14,12 +14,12 @@ const defaultSessionID = "default"
 
 type BashInput struct {
 	Command    string      `json:"command" jsonschema:"Shell command to execute"`
-	Cwd        string      `json:"cwd,omitempty" jsonschema:"Initial working directory (only used when creating a new session)"`
-	SessionID  string      `json:"session_id,omitempty" jsonschema:"Session identifier for persistent shell. Default: default"`
-	OutputView string      `json:"output_view,omitempty" jsonschema:"Command output display: compact (default, folds repeated diagnostics) or raw"`
-	TimeoutSec interface{} `json:"timeout_sec,omitempty" jsonschema:"Command timeout in seconds (default 120, max 600). This is the kill limit, not how long the call blocks: a command still running after ~15s returns a job_id."`
-	Timeout    interface{} `json:"timeout,omitempty" jsonschema:"Alias for timeout_sec (seconds). Used only when timeout_sec is not set."`
-	Disconnect interface{} `json:"disconnect,omitempty" jsonschema:"Close the shell session: true or false. Default: false"`
+	Cwd        string      `json:"cwd,omitempty" jsonschema:"Initial directory for new sessions only"`
+	SessionID  string      `json:"session_id,omitempty" jsonschema:"Persistent shell name (default: default)"`
+	OutputView string      `json:"output_view,omitempty" jsonschema:"compact (default, folds repeats) or raw"`
+	TimeoutSec interface{} `json:"timeout_sec,omitempty" jsonschema:"Kill limit in seconds (default 120, max 600)"`
+	Timeout    interface{} `json:"timeout,omitempty" jsonschema:"Fallback alias for timeout_sec"`
+	Disconnect interface{} `json:"disconnect,omitempty" jsonschema:"Close the shell session (default false)"`
 }
 
 type BashOutput struct {
@@ -177,14 +177,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input BashInput) (*mc
 func Register(server *mcp.Server) {
 	common.SafeAddYieldingTool(server, &mcp.Tool{
 		Name: "bash",
-		Description: `Execute shell commands with persistent session support.
-Sessions maintain working directory, environment variables, and shell state across calls.
-Use session_id to manage multiple independent shell sessions within the calling MCP session. Other clients cannot reuse or disconnect them.
-Set timeout_sec (or its alias timeout) in seconds, default 120, max 600. A session runs one command at a time; while a yielded command is still running, use another session_id. For servers or work needing live output tail, prefer procexec (background=true, operation=tail).
-Output is bounded to 32768 bytes; large output keeps both the head and tail and reports original_bytes/truncated.
-Repeated diagnostic lines are compacted by default without changing exit status. Set output_view=raw to disable compaction. When compaction occurs, use toolbox operation=output with raw_output_id to retrieve the preserved bounded original for 30 minutes.
-Use disconnect=true to close a session.
-Platform: bash/sh on Unix, PowerShell/git-bash/cmd on Windows (auto-detected, best available).`,
+		Description: `Run shell commands with persistent cwd and environment. One command at a time per session_id, scoped to this MCP session. For live output use procexec. Output keeps head and tail (32768 bytes). Retrieve raw_output_id via toolbox operation=output within 30 min.`,
 	}, Handle)
 }
 

@@ -50,7 +50,7 @@ type DebugInput struct {
 	Start              int    `json:"start,omitempty" jsonschema:"Zero-based result offset for variables, completions, and loaded_sources paging. Default: 0"`
 	MaxResults         int    `json:"max_results,omitempty" jsonschema:"Maximum results for variables, completions, modules, and loaded_sources. Default: 200, Max: 10000"`
 	MaxValueChars      int    `json:"max_value_chars,omitempty" jsonschema:"Maximum characters for one variable/evaluation/detail value. Default: 4000, Max: 100000"`
-	MaxOutputChars     int    `json:"max_output_chars,omitempty" jsonschema:"Maximum total returned text characters. Default: 32768, Max: 131072"`
+	MaxOutputChars     int    `json:"max_output_chars,omitempty" jsonschema:"Total chars (default 32768, max 131072)"`
 	VariableFilter     string `json:"variable_filter,omitempty" jsonschema:"DAP variable filter: indexed or named. For variables"`
 
 	// evaluate / set_expression
@@ -73,7 +73,7 @@ type DebugInput struct {
 	MemoryReference   string      `json:"memory_reference,omitempty" jsonschema:"Memory reference address (for disassemble, read_memory, write_memory)"`
 	Count             int         `json:"count,omitempty" jsonschema:"Byte count (read_memory) or instruction count (disassemble)"`
 	InstructionOffset int         `json:"instruction_offset,omitempty" jsonschema:"Instruction offset relative to memory_reference (disassemble)"`
-	ResolveSymbols    interface{} `json:"resolve_symbols,omitempty" jsonschema:"Resolve symbols in disassembly output: true or false. Default: false"`
+	ResolveSymbols    interface{} `json:"resolve_symbols,omitempty" jsonschema:"Resolve symbols in disassembly output (default false)"`
 	ShowBytes         interface{} `json:"show_bytes,omitempty" jsonschema:"disassemble: add the adapter's instruction bytes column (for patching/signatures). Default false to save tokens"`
 	Data              string      `json:"data,omitempty" jsonschema:"Base64-encoded data (write_memory)"`
 
@@ -291,12 +291,7 @@ func normalizeDebugOutputLimits(input *DebugInput) error {
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "debug",
-		Description: `Interactive debugger using Debug Adapter Protocol (DAP).
-Launch or attach to a program through any DAP adapter: dlv (Go), debugpy (Python), codelldb/lldb-dap (C/C++/Rust), and more.
-The adapter executable must be installed (e.g. 'dlv dap' for Go, 'python -m debugpy' for Python).
-Breakpoints (line, function, exception, data, instruction), stepping (reverse where the adapter supports it), threads, stack traces, variables, evaluate, memory read/write, disassemble, modules.
-The operation parameter lists every operation; adapter recipes: agent_tool_help topic="debug".
-Large results are bounded: variables, completions, and loaded_sources support start/max_results paging; modules supports start_module/module_count; max_value_chars and max_output_chars cap individual values and total output.`,
+		Description: `Launch or attach via an installed DAP adapter. See agent_tool_help topic="debug" for setup. Page variables, completions and loaded_sources with start/max_results and modules with start_module/module_count.`,
 	}, Handle)
 }
 

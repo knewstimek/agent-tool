@@ -707,7 +707,7 @@ func searchDir(dir, globPattern string, re *regexp.Regexp, maxResults int, opts 
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name:        "grep",
-		Description: `Regex-search encoding-aware files or directories. Supports context, glob filters, content/file/count modes, ignored-path controls, and bounded pageable output. Directory searches skip detected binaries; explicit files are searched.`,
+		Description: `Regex search files or directories. Directory scans skip binaries. Explicit files are searched. Resume with next_cursor.`,
 	}, Handle)
 }
 

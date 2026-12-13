@@ -18,13 +18,13 @@ import (
 )
 
 type CopyInput struct {
-	Source      string `json:"source,omitempty" jsonschema:"Source file or directory. Relative paths use workspace/MCP root,required"`
-	Destination string `json:"destination,omitempty" jsonschema:"Destination path. Relative paths use workspace/MCP root,required"`
+	Source      string `json:"source,omitempty" jsonschema:"Source file or directory,required"`
+	Destination string `json:"destination,omitempty" jsonschema:"Destination path,required"`
 	// Aliases for compatibility with agents that use short names
 	Src       string      `json:"src,omitempty" jsonschema:"Alias for source"`
 	Dst       string      `json:"dst,omitempty" jsonschema:"Alias for destination"`
-	Overwrite interface{} `json:"overwrite,omitempty" jsonschema:"Overwrite existing destination: true or false. Default: false"`
-	DryRun    interface{} `json:"dry_run,omitempty" jsonschema:"Preview what would be copied without doing it: true or false. Default: false"`
+	Overwrite interface{} `json:"overwrite,omitempty" jsonschema:"Overwrite existing destination (default false)"`
+	DryRun    interface{} `json:"dry_run,omitempty" jsonschema:"Preview only (default false)"`
 }
 
 type CopyOutput struct {
@@ -348,7 +348,7 @@ func windowsLockedFileFallback(newTmpPath, dst string) (string, error) {
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name:        "copy",
-		Description: `Copy a file or directory recursively with preserved permissions and atomic file replacement. dry_run previews. On Windows, overwrite=true can replace locked executables/DLLs by moving the old file aside.`,
+		Description: `Copy a file or directory recursively with permissions. On Windows overwrite=true may move a locked executable or DLL aside.`,
 	}, Handle)
 }
 

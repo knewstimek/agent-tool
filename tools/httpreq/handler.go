@@ -36,8 +36,8 @@ type HTTPReqInput struct {
 	ContentType       string            `json:"content_type,omitempty" jsonschema:"Content-Type header. Default: application/json"`
 	TimeoutSec        interface{}       `json:"timeout_sec,omitempty" jsonschema:"Request timeout in seconds. Default: 30, Max: 120"`
 	ProxyURL          string            `json:"proxy_url,omitempty" jsonschema:"HTTP or SOCKS5 proxy URL (e.g. http://proxy:8080, socks5://proxy:1080)"`
-	NoDoH             interface{}       `json:"no_doh,omitempty" jsonschema:"Disable DNS over HTTPS: true or false. Default: false (DoH enabled)"`
-	NoECH             interface{}       `json:"no_ech,omitempty" jsonschema:"Disable Encrypted Client Hello: true or false. Default: false (ECH enabled)"`
+	NoDoH             interface{}       `json:"no_doh,omitempty" jsonschema:"Disable DNS over HTTPS (default false)"`
+	NoECH             interface{}       `json:"no_ech,omitempty" jsonschema:"Disable Encrypted Client Hello (default false)"`
 	MaxResponseKB     interface{}       `json:"max_response_kb,omitempty" jsonschema:"Maximum response body size in KB. Default: 32, Max: 128"`
 	ConnectionProfile string            `json:"connection_profile,omitempty" jsonschema:"Encrypted Cloudflare or AWS profile from profile_search."`
 	ProfileKind       string            `json:"profile_kind,omitempty" jsonschema:"cloudflare or aws, required with connection_profile."`
@@ -246,12 +246,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input HTTPReqInput) (
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "httpreq",
-		Description: `Execute HTTP requests with any method (GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS).
-ECH and DNS over HTTPS are on by default (no_ech / no_doh turn them off).
-Supports custom headers, request body, and HTTP/SOCKS5 proxies.
-For Cloudflare or AWS authentication, use connection_profile and profile_kind.
-SSRF protection blocks private/internal IPs. Response body is truncated at max_response_kb.
-For downloading files, use download.`,
+		Description: `Send HTTP requests with bounded inline responses. Private addresses are blocked by default. For files use download.`,
 	}, Handle)
 }
 

@@ -20,11 +20,11 @@ import (
 )
 
 type QueryInput struct {
-	FilePath       string `json:"file_path,omitempty" jsonschema:"JSON, YAML or TOML file. Relative paths use workspace/MCP root"`
+	FilePath       string `json:"file_path,omitempty" jsonschema:"JSON, YAML or TOML file"`
 	Path           string `json:"path,omitempty" jsonschema:"Alias for file_path"`
-	Query          string `json:"query" jsonschema:"Dot-notation path (e.g. dependencies.react, services.web.ports[0], servers[*].host)"`
-	Format         string `json:"format,omitempty" jsonschema:"json, yaml or toml. Default: from the extension (.json, .yaml/.yml, .toml)"`
-	MaxOutputChars int    `json:"max_output_chars,omitempty" jsonschema:"Maximum returned text characters. Default: 32768, Max: 131072"`
+	Query          string `json:"query" jsonschema:"Dot path, e.g. services.web.ports[0] or users[*].email"`
+	Format         string `json:"format,omitempty" jsonschema:"json, yaml or toml (default from extension)"`
+	MaxOutputChars int    `json:"max_output_chars,omitempty" jsonschema:"Total chars (default 32768, max 131072)"`
 }
 
 type QueryOutput struct {
@@ -222,11 +222,7 @@ func formatValue(v interface{}) string {
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "query",
-		Description: `Read one value from a JSON, YAML or TOML file by a dot-notation path, without loading the whole file into context.
-Format comes from the extension (.json, .yaml/.yml, .toml); pass format for other names.
-Supports nested keys (a.b.c), array indices ([0], [-1] for last) and wildcards ([*]).
-Examples: "scripts.build", "services.web.ports[0]", "tool.poetry.name", "users[*].email".
-Returns the value with its type; objects and arrays print as JSON. Output defaults to 32768 characters and reports truncation.`,
+		Description: `Read a JSON, YAML or TOML value by path. Supports negative indices and wildcards. Returns type and value, with collections as JSON.`,
 	}, Handle)
 }
 

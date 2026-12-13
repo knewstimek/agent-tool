@@ -15,10 +15,10 @@ import (
 type ProcKillInput struct {
 	PID            interface{} `json:"pid,omitempty" jsonschema:"Process ID to kill"`
 	Port           interface{} `json:"port,omitempty" jsonschema:"Kill process(es) using this port number"`
-	Signal         string `json:"signal,omitempty" jsonschema:"Signal to send: kill (default), term, hup, int, stop (suspend), cont (resume). Windows uses NtSuspendProcess/NtResumeProcess for stop/cont"`
-	Tree           interface{} `json:"tree,omitempty" jsonschema:"Kill the process and all its child processes (tree kill): true or false. Default: false"`
-	IncludeZombies interface{} `json:"include_zombies,omitempty" jsonschema:"Linux only: send SIGCHLD to parent of zombie processes to trigger reaping: true or false. Default: false"`
-	DryRun         interface{} `json:"dry_run,omitempty" jsonschema:"Preview which processes would be killed without actually killing them: true or false. Default: false"`
+	Signal         string `json:"signal,omitempty" jsonschema:"kill (default), term, hup, int, stop (suspend), cont (resume)"`
+	Tree           interface{} `json:"tree,omitempty" jsonschema:"Kill the process and all its child processes (tree kill) (default false)"`
+	IncludeZombies interface{} `json:"include_zombies,omitempty" jsonschema:"Linux only: send SIGCHLD to parent of zombie processes to trigger reaping (default false)"`
+	DryRun         interface{} `json:"dry_run,omitempty" jsonschema:"Preview only (default false)"`
 }
 
 type ProcKillOutput struct {
@@ -271,12 +271,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input ProcKillInput) 
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "prockill",
-		Description: `Kills, suspends, or resumes a process by PID or port number.
-Supports tree kill (process + all children), signal selection (kill/term/hup/int/stop/cont).
-Use signal=stop to suspend and signal=cont to resume a process.
-On Linux, can detect and handle zombie processes by signaling their parent.
-Use dry_run=true to preview which processes would be affected.
-Safety: refuses to target PID 0/1 or the agent-tool process itself.`,
+		Description: `Kill, suspend or resume by PID or port. Preview targets with dry_run. Refuses PID 0/1 and agent-tool itself.`,
 	}, Handle)
 }
 

@@ -21,13 +21,13 @@ const (
 type CodeGraphInput struct {
 	Operation      string      `json:"operation,omitempty" jsonschema:"Operation (required): index, find, callers, callees, symbols, methods, inherits, stats, importers, unused, call_tree"`
 	Op             string      `json:"op,omitempty" jsonschema:"Alias for operation"`
-	Path           string      `json:"path,omitempty" jsonschema:"Project/file path. Relative paths use workspace/MCP root"`
+	Path           string      `json:"path,omitempty" jsonschema:"Project/file path"`
 	Roots          []string    `json:"roots,omitempty" jsonschema:"Optional source roots for one workspace index. When set, path stores the shared .codegraph.db and only these roots are scanned"`
 	Name           string      `json:"name,omitempty" jsonschema:"Symbol name to search for (for find, callers, callees, methods, inherits, call_tree)"`
 	Language       string      `json:"language,omitempty" jsonschema:"Language hint: cpp, python, go, csharp, rust, java. Default: auto-detect from file extension"`
 	Workers        interface{} `json:"workers,omitempty" jsonschema:"Number of parallel parse workers for index operation. Default: 4. Higher = faster but more memory (~7MB per worker)"`
 	Depth          interface{} `json:"depth,omitempty" jsonschema:"Max recursion depth for call_tree. Default: 3, Max: 10"`
-	Direction      string      `json:"direction,omitempty" jsonschema:"Direction for call_tree: up (callers) or down (callees). Default: up"`
+	Direction      string      `json:"direction,omitempty" jsonschema:"call_tree: up for callers (default), down for callees"`
 	Offset         int         `json:"offset,omitempty" jsonschema:"Zero-based result offset for symbols and callees paging. Default: 0"`
 	MaxResults     int         `json:"max_results,omitempty" jsonschema:"Maximum results for symbols and callees. Default: 500, Max: 100000"`
 	MaxOutputChars int         `json:"max_output_chars,omitempty" jsonschema:"Maximum total returned text characters for symbols and callees. Default: 32768, Max: 131072"`
@@ -145,24 +145,7 @@ func normalizeCodeGraphLimits(input *CodeGraphInput) error {
 func Register(server *mcp.Server) {
 	common.SafeAddYieldingTool(server, &mcp.Tool{
 		Name: "codegraph",
-		Description: `Semantic code graph and symbol lookup over a local index. No compiler or language server is needed.
-Operations:
-  index(path, roots?) - Build/update one project or a multi-root workspace index.
-  find(name) - Find symbol definitions by name (function, class, method).
-  callers(name) - Find all callers of a function/method.
-  callees(name) - Find all functions/methods called by a function.
-  symbols(path) - List all symbols in a file (no index needed). Supports offset/max_results paging.
-  methods(name) - List all methods of a class.
-  inherits(name) - Show inheritance hierarchy of a class.
-  stats(path) - Project index statistics (files, classes, functions, calls).
-  importers(path, name) - Find files that import/include a given file.
-  unused(path) - Find symbols defined but never called (dead code).
-  call_tree(name, depth, direction) - Recursive call hierarchy (up=callers, down=callees).
-Supports: C/C++, Python, Go, C#, Rust, Java.
-The index is .codegraph.db at the project root (add it to .gitignore).
-Respects .gitignore (including nested) and skips non-source dirs (venv, vendor, third_party, etc.).
-Run index once at the start of a session, then find/callers/call_tree; re-run it after bulk edits (incremental).
-Large symbols/callees results are bounded by max_output_chars and include the next offset.`,
+		Description: `Find symbols and trace calls in C/C++, Python, Go, C#, Rust or Java. Run index at the project root before queries and after edits. Use symbols without an index. Page large results with the returned offset. See agent_tool_help topic="codegraph".`,
 	}, Handle)
 }
 

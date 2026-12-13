@@ -14,11 +14,11 @@ import (
 )
 
 type MkdirInput struct {
-	Path      string      `json:"path,omitempty" jsonschema:"Directory to create. Relative paths use workspace/MCP root,required"`
+	Path      string      `json:"path,omitempty" jsonschema:"Directory to create,required"`
 	FilePath  string      `json:"file_path,omitempty" jsonschema:"Alias for path"`
-	Recursive *bool       `json:"recursive,omitempty" jsonschema:"Create parent directories as needed (like mkdir -p). Default: true"`
-	Mode      string      `json:"mode,omitempty" jsonschema:"Directory permission mode in octal (e.g. 0755, 0700). Default: 0755. Applied on Unix/Linux only"`
-	DryRun    interface{} `json:"dry_run,omitempty" jsonschema:"Preview what would be created without actually creating: true or false. Default: false"`
+	Recursive *bool       `json:"recursive,omitempty" jsonschema:"Create parents (default true)"`
+	Mode      string      `json:"mode,omitempty" jsonschema:"Octal permissions (default 0755)"`
+	DryRun    interface{} `json:"dry_run,omitempty" jsonschema:"Preview only (default false)"`
 }
 
 type MkdirOutput struct {
@@ -121,9 +121,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input MkdirInput) (*m
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "mkdir",
-		Description: `Create a directory. Creates parent directories by default (like mkdir -p).
-Supports permission mode in octal (e.g. 0755, 0700) — applied on Unix/Linux.
-Use dry_run=true to preview.`,
+		Description: `Create a directory. Permission mode applies on Unix.`,
 	}, Handle)
 }
 

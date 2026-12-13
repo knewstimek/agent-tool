@@ -50,9 +50,9 @@ type RedisInput struct {
 	Command        string      `json:"command" jsonschema:"Redis command (e.g. GET, SET, HGETALL),required"`
 	Args           []string    `json:"args,omitempty" jsonschema:"Command arguments"`
 	TimeoutSec     interface{} `json:"timeout_sec,omitempty" jsonschema:"Command timeout in seconds. Default: 30, Max: 120"`
-	TLS            interface{} `json:"tls,omitempty" jsonschema:"Use TLS encryption: true or false. Default: false"`
+	TLS            interface{} `json:"tls,omitempty" jsonschema:"Use TLS encryption (default false)"`
 	MaxValueChars  int         `json:"max_value_chars,omitempty" jsonschema:"Maximum characters displayed per value. Default: 200, Max: 10000"`
-	MaxOutputChars int         `json:"max_output_chars,omitempty" jsonschema:"Maximum total returned text characters. Default: 32768, Max: 131072"`
+	MaxOutputChars int         `json:"max_output_chars,omitempty" jsonschema:"Total chars (default 32768, max 131072)"`
 }
 
 type RedisOutput struct {
@@ -257,12 +257,7 @@ func sanitizeError(err error, password string) string {
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "redis",
-		Description: `Execute Redis commands on a Redis server.
-Any command: pass its name in command and the rest in args.
-Connection is closed after each call (no session pooling).
-Supports verified TLS encryption for secure connections.
-Defaults: 200 characters per value and 32768 total output characters.
-Use max_value_chars/max_output_chars to tune bounded output.`,
+		Description: `Run one Redis command per connection. Pass the command name separately from args.`,
 	}, Handle)
 }
 

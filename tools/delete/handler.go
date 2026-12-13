@@ -13,11 +13,11 @@ import (
 )
 
 type DeleteInput struct {
-	FilePath  string      `json:"file_path,omitempty" jsonschema:"File or directory to delete. Relative paths use workspace/MCP root"`
-	FilePaths []string    `json:"file_paths,omitempty" jsonschema:"Files or directories to delete in one batch. Maximum 100. Cannot be combined with file_path or path"`
+	FilePath  string      `json:"file_path,omitempty" jsonschema:"File or directory to delete"`
+	FilePaths []string    `json:"file_paths,omitempty" jsonschema:"Batch paths, excludes file_path and path"`
 	Path      string      `json:"path,omitempty" jsonschema:"Alias for file_path"`
-	Recursive interface{} `json:"recursive,omitempty" jsonschema:"Delete a directory and all of its contents: true or false. Required for directory deletion. Default: false"`
-	DryRun    interface{} `json:"dry_run,omitempty" jsonschema:"Preview deletion without actually removing the file: true or false. Default: false"`
+	Recursive interface{} `json:"recursive,omitempty" jsonschema:"Required for directories (default false)"`
+	DryRun    interface{} `json:"dry_run,omitempty" jsonschema:"Preview only (default false)"`
 }
 
 type DeleteOutput struct {
@@ -442,7 +442,7 @@ func samePath(a, b string) bool {
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name:        "delete",
-		Description: "Deletes one file/directory or up to 100 targets with file_paths. Directory deletion requires recursive=true and is limited to 10,000 items/100 levels per target. Batch results are compactly aggregated. Safety: no symlinks, path traversal, workspace roots, home directories, or system paths. Use dry_run=true to preview.",
+		Description: "Delete up to 100 paths. Directories require recursive=true (10000 items, 100 levels each). Rejects symlinks, traversal, workspace roots, home and system paths. Preview with dry_run.",
 	}, Handle)
 }
 

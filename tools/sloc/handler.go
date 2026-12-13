@@ -14,13 +14,13 @@ import (
 )
 
 type SlocInput struct {
-	Path           string      `json:"path,omitempty" jsonschema:"File or directory to count. Relative paths use workspace/MCP root,required"`
+	Path           string      `json:"path,omitempty" jsonschema:"File or directory to count,required"`
 	FilePath       string      `json:"file_path,omitempty" jsonschema:"Alias for path"`
 	Glob           string      `json:"glob,omitempty" jsonschema:"Glob pattern to filter files when path is a directory (e.g. *.go, *.py). Default: all recognized source files"`
 	MaxDepth       interface{} `json:"max_depth,omitempty" jsonschema:"Maximum directory depth to traverse (0 = unlimited). Default: 0"`
 	ShowFiles      *bool       `json:"show_files,omitempty" jsonschema:"Show per-file breakdown. Default: true for <=50 files, false otherwise"`
-	SkipBlank      interface{} `json:"skip_blank,omitempty" jsonschema:"Exclude blank lines from count: true or false. Default: false"`
-	MaxOutputChars int         `json:"max_output_chars,omitempty" jsonschema:"Maximum returned text characters. Default: 32768, Max: 131072"`
+	SkipBlank      interface{} `json:"skip_blank,omitempty" jsonschema:"Exclude blank lines from count (default false)"`
+	MaxOutputChars int         `json:"max_output_chars,omitempty" jsonschema:"Total chars (default 32768, max 131072)"`
 }
 
 type SlocOutput struct {
@@ -404,11 +404,7 @@ func detectByName(name string) string {
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "sloc",
-		Description: `Count source lines of code (SLOC) in files or directories.
-Returns per-language summary with file count, total lines, and blank lines.
-Recognizes 70+ languages by file extension.
-Skips common non-source directories (node_modules, .git, vendor, dist, build).
-Use glob to filter specific file types. Use show_files to control per-file breakdown.`,
+		Description: `Count files, lines and blanks by language. Skips common dependency and build directories.`,
 	}, Handle)
 }
 

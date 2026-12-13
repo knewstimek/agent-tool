@@ -72,12 +72,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input NetCheckInput) 
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "netcheck",
-		Description: `Network diagnostics, one operation per call:
-- external_ip: your public IPv4 and IPv6 (dedicated detection services with fallback)
-- dns: records for host (record_type A, AAAA, MX, CNAME, TXT, NS, SOA; DoH by default, use_doh=false for the system resolver)
-- tls: certificate subject, issuer, expiry, SANs, TLS version and cipher for host:port (default 443)
-- port: whether a TCP port on host is OPEN or CLOSED, with response time or the failure (refused, timeout, DNS)
-For HTTP use httpreq.`,
+		Description: `Check public IPs, DNS records, TLS certificates or TCP connectivity. For HTTP use httpreq.`,
 	}, Handle)
 }
 

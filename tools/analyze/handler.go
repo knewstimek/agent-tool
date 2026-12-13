@@ -21,14 +21,14 @@ const (
 // AnalyzeInput defines parameters for the static binary analysis tool.
 type AnalyzeInput struct {
 	Operation string `json:"operation" jsonschema:"Operation: disassemble, instruction_search, dataflow_search, ret_search, pe_info, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest,required"`
-	FilePath  string `json:"file_path,omitempty" jsonschema:"Binary file path. Relative paths use workspace/MCP root,required"`
+	FilePath  string `json:"file_path,omitempty" jsonschema:"Binary file path,required"`
 	Path      string `json:"path,omitempty" jsonschema:"Alias for file_path"`
 
 	// disassemble / function_at / follow_ptr parameters
 	Offset    int         `json:"offset,omitempty" jsonschema:"Byte offset to start from. Default: 0"`
 	VA        string      `json:"va,omitempty" jsonschema:"Virtual address: hex (0x140001000) or a symbol name (export, import, PDB/DWARF function or global; name+0x10 adds an offset). For disassemble, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, hexdump, dataflow_search. Preferred over offset+base_addr. For decompile: function entries, up to 16 comma-separated. For ret_search: hex image addresses, comma-separated, to decode from each."`
 	Count     int         `json:"count,omitempty" jsonschema:"Number of instructions (disassemble) or depth (follow_ptr). Default: 50/4, Max: 1000/10. ret_search: instructions before the terminator, default 6 (max 10), with va 16 (max 32). For a large function, raise count or set stop_at_ret=true; if output hits the cap it prints a truncation note with a resume va to continue from."`
-	StopAtRet interface{} `json:"stop_at_ret,omitempty" jsonschema:"Stop disassembly at function return (RET/RETF). Confirms boundary via INT3/NOP padding or new prologue. For disassemble only: true or false. Default: false"`
+	StopAtRet interface{} `json:"stop_at_ret,omitempty" jsonschema:"Stop disassembly at function return (RET/RETF). Confirms boundary via INT3/NOP padding or new prologue. For disassemble only (default false)"`
 	ShowBytes interface{} `json:"show_bytes,omitempty" jsonschema:"disassemble: add each instruction's hex encoding column (for patching/signatures). Default false to save tokens"`
 	Mode      int         `json:"mode,omitempty" jsonschema:"CPU mode: 32 or 64. Default: 64"`
 	BaseAddr  string      `json:"base_addr,omitempty" jsonschema:"Base address for display (hex string, e.g. '0x140001000'). Default: 0x0. This maps to file offset 0, so displayed address = base_addr + offset + instruction_position. For PE files, prefer 'va' parameter instead -- it auto-calculates the correct base_addr. ret_search: the module's load base; va list and printed addresses use it"`
@@ -73,7 +73,7 @@ type AnalyzeInput struct {
 	TypeName string `json:"type_name,omitempty" jsonschema:"type_info: struct/class/union/enum name as decompile prints it (Node) or qualified (geo::Rect), up to 16 comma-separated; prints members with offsets and enum values from the PDB or DWARF. struct_layout: one type to lay over va (default: the global at va)"`
 
 	// Durable user annotations. Unexported rendering data is not part of MCP.
-	AnnotationsPath  string                `json:"annotations_path,omitempty" jsonschema:"SQLite annotation database to save/load. Relative paths use workspace/MCP root. Default: user config dir/agent-tool/analysis-annotations.sqlite. Reads do not create a DB; annotation_set creates it."`
+	AnnotationsPath  string                `json:"annotations_path,omitempty" jsonschema:"SQLite annotation database to save/load. Default: user config dir/agent-tool/analysis-annotations.sqlite. Reads do not create a DB; annotation_set creates it."`
 	AnnotationID     string                `json:"annotation_id,omitempty" jsonschema:"Exact string ID from annotation_list/set. set partially updates that record; delete requires it. Both require expected_revision. Records are scoped to the binary SHA-256."`
 	Batch            []AnnotationBatchItem `json:"batch,omitempty" jsonschema:"annotation_batch: 1..32 set/delete items for this binary/database. Per-item receipts and conflicts; not an all-or-nothing transaction. Output budget must be at least 768*item_count+256."`
 	Evidence         []AnnotationEvidence  `json:"evidence,omitempty" jsonschema:"User-supplied supporting observations (max 16); source references are not fetched or automatically verified."`
@@ -94,7 +94,7 @@ type AnalyzeInput struct {
 	annotationNotice string
 
 	// bin_diff parameters
-	FilePathB string `json:"file_path_b,omitempty" jsonschema:"Second file for bin_diff. Relative paths use workspace/MCP root"`
+	FilePathB string `json:"file_path_b,omitempty" jsonschema:"Second file for bin_diff"`
 
 	// call_graph parameters are reused from VA + Count fields above
 
@@ -323,13 +323,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input AnalyzeInput) (
 func Register(server *mcp.Server) {
 	common.SafeAddYieldingTool(server, &mcp.Tool{
 		Name: "analyze",
-		Description: `Static PE/ELF/Mach-O analysis; the file is never executed.
-Code: decompile (C, x86/x64 PE/ELF), disassemble, function_at, call_graph, xref, instruction_search (mnemonic/register/value queries; pattern_search is for encoded bytes), dataflow_search (where a function's arguments and the fields read through them go; register origins at a crash address), ret_search (instruction sequences ending in ret, an indirect jmp/call or a system call, with their effects; decode a list of return addresses).
-Data: type_info, struct_layout, follow_ptr, rtti_dump, vtable_scan, strings, hexdump, pattern_search.
-File: pe_info, elf_info, macho_info, entropy, overlay_detect, imphash, rich_header, resource_info, dwarf_info, bin_diff.
-Notes: annotation_set/list/delete/batch/suggest keep your labels and comments in a SQLite file and show them in disassemble/decompile output.
-va takes a hex address or a symbol name. A matching PDB, embedded DWARF or IL2CPP metadata is applied automatically.
-Per-operation guide: agent_tool_help topic="analyze/<operation>". For a running process use debug or memtool.`,
+		Description: `Inspect PE/ELF/Mach-O files without executing them. Decompile x86/x64 PE/ELF to C. Use instruction_search for decoded instructions and pattern_search for bytes. va accepts hex or a symbol. See agent_tool_help topic="analyze/<operation>".`,
 	}, Handle)
 }
 

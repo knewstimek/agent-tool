@@ -17,12 +17,12 @@ import (
 const maxPatchSize = 10 * 1024 * 1024 // 10MB
 
 type PatchInput struct {
-	Encoding     string      `json:"encoding,omitempty" jsonschema:"Charset override, e.g. CP949; overrides .editorconfig, BOM takes priority"`
-	ExpectedHash string      `json:"expected_hash,omitempty" jsonschema:"Expected raw-file SHA-256; mismatch rejects the patch"`
-	FilePath     string      `json:"file_path,omitempty" jsonschema:"File to patch. Relative paths use the configured workspace or MCP client root"`
+	Encoding     string      `json:"encoding,omitempty" jsonschema:"Charset override. Priority: BOM, encoding, .editorconfig"`
+	ExpectedHash string      `json:"expected_hash,omitempty" jsonschema:"Reject on raw SHA-256 mismatch"`
+	FilePath     string      `json:"file_path,omitempty" jsonschema:"File to patch"`
 	Path         string      `json:"path,omitempty" jsonschema:"Alias for file_path"`
-	Patch        string      `json:"patch" jsonschema:"Unified diff text (output of the diff tool)"`
-	DryRun       interface{} `json:"dry_run,omitempty" jsonschema:"Preview patch result without modifying the file: true or false. Default: false"`
+	Patch        string      `json:"patch" jsonschema:"Unified diff from diff"`
+	DryRun       interface{} `json:"dry_run,omitempty" jsonschema:"Preview only (default false)"`
 }
 
 type PatchOutput struct {
@@ -269,11 +269,7 @@ func addedLines(patch string) string {
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "patch",
-		Description: `Applies a unified diff patch to a file.
-Parses @@ hunk headers, verifies context lines, and applies changes.
-Encoding-aware: preserves original file encoding.
-Line-ending aware: each line keeps its own ending (a mixed CRLF/LF file is not rewritten) and a file without a trailing newline does not gain one.
-Use dry_run=true to preview without modifying the file.`,
+		Description: `Apply a unified diff to one file, checking context and preserving encoding, line endings and final newline state.`,
 	}, Handle)
 }
 

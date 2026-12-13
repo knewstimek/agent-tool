@@ -174,12 +174,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input ConfigInput) (*
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "set_config",
-		Description: `Changes agent-tool runtime configuration.
-Supports: fallback_encoding, encoding_warnings, max_file_size_mb, allow_symlinks, workspace.
-SSRF policy: allow_http_private, allow_mysql_private, allow_redis_private, allow_ssh_private.
-Network: enable_doh (DNS over HTTPS), enable_ech (Encrypted Client Hello).
-Call with no arguments to view current configuration.
-Example: set fallback_encoding to "EUC-KR" for Korean legacy projects.`,
+		Description: `View runtime settings with no arguments or update the supplied settings.`,
 	}, Handle)
 }
 

@@ -15,17 +15,17 @@ import (
 
 // EditInput is the input parameter for the Edit tool.
 type EditInput struct {
-	Encoding     string      `json:"encoding,omitempty" jsonschema:"Charset override, e.g. EUC-KR or Shift_JIS; overrides .editorconfig, BOM takes priority"`
-	FilePath     string      `json:"file_path,omitempty" jsonschema:"File path; relative to workspace/MCP root"`
+	Encoding     string      `json:"encoding,omitempty" jsonschema:"Charset override. Priority: BOM, encoding, .editorconfig"`
+	FilePath     string      `json:"file_path,omitempty" jsonschema:"File path"`
 	Path         string      `json:"path,omitempty" jsonschema:"Alias for file_path"`
-	OldString    string      `json:"old_string,omitempty" jsonschema:"Exact text to find in the file"`
-	NewString    string      `json:"new_string,omitempty" jsonschema:"Replacement text; must differ from old_string"`
+	OldString    string      `json:"old_string,omitempty" jsonschema:"Exact match"`
+	NewString    string      `json:"new_string,omitempty" jsonschema:"Must differ from old_string"`
 	OldContent   string      `json:"old_content,omitempty" jsonschema:"Alias for old_string"`
 	NewContent   string      `json:"new_content,omitempty" jsonschema:"Alias for new_string"`
 	ReplaceAll   interface{} `json:"replace_all,omitempty" jsonschema:"Replace every match; default false"`
 	DryRun       interface{} `json:"dry_run,omitempty" jsonschema:"Preview only; default false"`
 	IndentStyle  string      `json:"indent_style,omitempty" jsonschema:"tabs or spaces-N; default auto-detect"`
-	ExpectedHash string      `json:"expected_hash,omitempty" jsonschema:"Expected SHA-256; mismatch rejects edit"`
+	ExpectedHash string      `json:"expected_hash,omitempty" jsonschema:"Reject on raw SHA-256 mismatch"`
 }
 
 // EditOutput is the output of the Edit tool.
@@ -143,7 +143,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input EditInput) (*mc
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name:        "edit",
-		Description: `Replace exact text in a file. Preserves encoding and local line endings, adapts indentation using the file and .editorconfig, and supports dry-run plus hash-guarded edits.`,
+		Description: `Replace exact text, adapting indentation and preserving encoding and local line endings.`,
 	}, Handle)
 }
 

@@ -14,7 +14,7 @@ type ProcListInput struct {
 	Port           interface{} `json:"port,omitempty" jsonschema:"Show only processes using this port number"`
 	Offset         int         `json:"offset,omitempty" jsonschema:"Zero-based result offset. Default: 0"`
 	MaxResults     int         `json:"max_results,omitempty" jsonschema:"Maximum processes returned per page. Default: 100, Max: 1000"`
-	MaxOutputChars int         `json:"max_output_chars,omitempty" jsonschema:"Maximum returned text characters. Default: 32768, Max: 131072"`
+	MaxOutputChars int         `json:"max_output_chars,omitempty" jsonschema:"Total chars (default 32768, max 131072)"`
 }
 
 type ProcListOutput struct {
@@ -185,10 +185,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input ProcListInput) 
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "proclist",
-		Description: `Lists running processes with PID, name, command line, and memory usage.
-Sensitive information in command-line arguments (passwords, tokens) is automatically masked.
-Use filter to search by process name, or port to find processes using a specific port.
-Results are paged; continue with next_offset when has_more=true.`,
+		Description: `List processes with masked command lines and memory usage. Resume with next_offset.`,
 	}, Handle)
 }
 

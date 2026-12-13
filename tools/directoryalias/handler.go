@@ -117,5 +117,5 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, in Input) (*mcp.CallT
 }
 
 func Register(server *mcp.Server) {
-	common.SafeAddTool(server, &mcp.Tool{Name: "directory_alias", Description: "Manage session-only directory aliases: set a name-to-directory map, list on demand, or delete names. Use @name/subpath in structured path arguments. Local aliases are workspace-scoped; remote aliases require connection_profile or connection_id and are target-scoped. No files are created and SSH command text is never substituted."}, Handle)
+	common.SafeAddTool(server, &mcp.Tool{Name: "directory_alias", Description: "Manage session-only @name/subpath aliases in structured paths. Local aliases are workspace-scoped. Remote aliases require connection_profile or connection_id and never expand in SSH command text."}, Handle)
 }

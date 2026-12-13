@@ -18,7 +18,7 @@ import (
 )
 
 type ChecksumInput struct {
-	FilePath  string `json:"file_path,omitempty" jsonschema:"File path. Relative paths use workspace/MCP root"`
+	FilePath  string `json:"file_path,omitempty" jsonschema:"File path"`
 	Path      string `json:"path,omitempty" jsonschema:"Alias for file_path"`
 	Algorithm string `json:"algorithm,omitempty" jsonschema:"Hash algorithm: md5, sha1, sha256 (default sha256)"`
 }
@@ -94,9 +94,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input ChecksumInput) 
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "checksum",
-		Description: `Computes a hash checksum of a file.
-Reads the file as raw bytes (no encoding conversion).
-Supported algorithms: md5, sha1, sha256 (default).`,
+		Description: `Hash raw file bytes without decoding.`,
 	}, Handle)
 }
 

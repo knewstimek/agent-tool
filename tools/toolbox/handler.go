@@ -34,20 +34,20 @@ type Manager struct {
 type Input struct {
 	Operation      string         `json:"operation,omitempty" jsonschema:"list (default), describe, call, output, job, enable, disable, or profile"`
 	Tools          []string       `json:"tools,omitempty" jsonschema:"Tool names for enable/disable"`
-	Groups         []string       `json:"groups,omitempty" jsonschema:"Groups for enable/disable: core, file, coding, system, remote, data, analysis, windows"`
-	Profile        string         `json:"profile,omitempty" jsonschema:"Profile to add: core-lite, core, coding, remote, analysis, or full; append +tool names for extra tools"`
-	Tool           string         `json:"tool,omitempty" jsonschema:"Target tool for describe/call"`
-	Arguments      map[string]any `json:"arguments,omitempty" jsonschema:"Target arguments for call; describe first if unknown"`
+	Groups         []string       `json:"groups,omitempty" jsonschema:"Enable/disable: core, file, coding, system, remote, data, analysis, windows"`
+	Profile        string         `json:"profile,omitempty" jsonschema:"core-lite, core, coding, remote, analysis or full. Append +tool for extras"`
+	Tool           string         `json:"tool,omitempty" jsonschema:"Name for describe/call"`
+	Arguments      map[string]any `json:"arguments,omitempty" jsonschema:"Arguments for call"`
 	OutputID       string         `json:"output_id,omitempty" jsonschema:"Raw output ID for output"`
 	OutputOffset   int            `json:"output_offset,omitempty" jsonschema:"Output character offset; default 0"`
-	OutputMaxChars int            `json:"output_max_chars,omitempty" jsonschema:"Output character limit; default 32768, max 130048"`
+	OutputMaxChars int            `json:"output_max_chars,omitempty" jsonschema:"Chars (default 32768, max 130048)"`
 	JobAction      string         `json:"job_action,omitempty" jsonschema:"For job: status (default), wait, tail, cancel, list"`
 	JobID          string         `json:"job_id,omitempty" jsonschema:"For job: id from a yielded call"`
 	WaitSec        int            `json:"wait_sec,omitempty" jsonschema:"For job wait: seconds (default 30, max 300)"`
-	TailLines      int            `json:"tail_lines,omitempty" jsonschema:"For job: tail lines (default 20); set on wait/status to get only the tail of a finished job"`
+	TailLines      int            `json:"tail_lines,omitempty" jsonschema:"Job tail (default 20). On wait/status limits finished output"`
 	Compact        bool           `json:"compact,omitempty" jsonschema:"Return a reduced describe schema"`
-	ToolOperation  string         `json:"tool_operation,omitempty" jsonschema:"Operation-specific compact schema, e.g. execute"`
-	SchemaHandle   string         `json:"schema_handle,omitempty" jsonschema:"Prior handle; short acknowledgement if unchanged"`
+	ToolOperation  string         `json:"tool_operation,omitempty" jsonschema:"Operation for compact describe"`
+	SchemaHandle   string         `json:"schema_handle,omitempty" jsonschema:"Reuse to skip unchanged schema"`
 }
 
 // UnmarshalJSON preserves nested integer arguments when the gateway itself is
@@ -99,7 +99,7 @@ func (m *Manager) EnableProfile(profile string) error {
 func (m *Manager) RegisterTool() {
 	common.SafeAddTool(m.server, &mcp.Tool{
 		Name:        "toolbox",
-		Description: `Discover and call tools without loading every schema. Use describe, preferably compact with tool_operation, then call with arguments. Reuse schema_handle. output retrieves preserved paged command output. job collects results of calls that returned a job_id, limited to the originating MCP session. list shows tools; enable/disable/profile manage direct bindings. Profiles: core-lite, core, coding, remote, analysis, full.`,
+		Description: `Discover and call tools. Describe first, then call with arguments. Use output for saved command text and job for yielded calls in this session.`,
 	}, m.Handle)
 }
 

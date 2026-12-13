@@ -40,22 +40,22 @@ type FileRange struct {
 }
 
 type MultiReadInput struct {
-	StartFileIndex int    `json:"start_file_index,omitempty" jsonschema:"Resume at this 1-based index in the original file list; default 1"`
-	ResumeOffset   *int   `json:"resume_offset,omitempty" jsonschema:"Override offset only for start_file_index; other files retain their original ranges"`
-	Encoding       string `json:"encoding,omitempty" jsonschema:"Default charset override, e.g. EUC-KR or CP949; files entries may override it; BOM takes priority"`
+	StartFileIndex int    `json:"start_file_index,omitempty" jsonschema:"First file, 1-based (default 1)"`
+	ResumeOffset   *int   `json:"resume_offset,omitempty" jsonschema:"Override offset for start_file_index only"`
+	Encoding       string `json:"encoding,omitempty" jsonschema:"Default charset. Per-file overrides win, BOM first"`
 	// Simple mode: list of paths, all using the same offset/limit.
 	// Both "file_paths" and "paths" are accepted (alias for compatibility).
-	FilePaths      []string `json:"file_paths,omitempty" jsonschema:"File paths to read. All files use the global offset/limit. Use files for per-file ranges"`
-	Paths          []string `json:"paths,omitempty" jsonschema:"Compatibility alias for file_paths; prefer file_paths"`
+	FilePaths      []string `json:"file_paths,omitempty" jsonschema:"Paths sharing offset/limit"`
+	Paths          []string `json:"paths,omitempty" jsonschema:"Alias for file_paths"`
 	Offset         *int     `json:"offset,omitempty" jsonschema:"Line number to start from (1-based, negative = from end). Default: 1"`
-	Limit          *int     `json:"limit,omitempty" jsonschema:"Maximum lines per file. Default: 200. Set 0 or all=true to remove the line limit"`
+	Limit          *int     `json:"limit,omitempty" jsonschema:"Lines per file (default 200, 0 or all=true for unlimited)"`
 	All            bool     `json:"all,omitempty" jsonschema:"Remove the default per-file line limit. The total character budget still applies. Default: false"`
-	MaxOutputChars int      `json:"max_output_chars,omitempty" jsonschema:"Maximum total returned text characters across all files. Default: 32768, Min: 256, Max: 131072"`
+	MaxOutputChars int      `json:"max_output_chars,omitempty" jsonschema:"Total chars (default 32768, range 256..131072)"`
 	MaxLineChars   int      `json:"max_line_chars,omitempty" jsonschema:"Maximum characters returned from one line. Default: 4000, Max: 32768"`
 	IncludeHash    bool     `json:"include_hash,omitempty" jsonschema:"Include per-file SHA-256 hashes. Default: false"`
 
 	// Advanced mode: per-file offset/limit. Takes priority over file_paths if both are provided
-	Files []FileRange `json:"files,omitempty" jsonschema:"Per-file read ranges. Each entry has path, offset, limit. Takes priority over file_paths"`
+	Files []FileRange `json:"files,omitempty" jsonschema:"Per-file path, offset and limit. Overrides file_paths"`
 }
 
 // resolveEntries converts input to a unified list of fileEntry.
@@ -428,15 +428,7 @@ readLoop:
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "multiread",
-		Description: `Reads multiple files in a single call to reduce API round-trips.
-Encoding-aware: auto-detects each file, with optional global/per-file encoding overrides.
-Supports offset/limit for reading specific line ranges.
-Defaults to 200 lines per file and 32768 characters total across the call.
-Returns visible per-file and overall truncation metadata with continuation positions.
-Resume the same input list with start_file_index=next_file_index and resume_offset=next_offset (omit resume_offset when zero).
-Use file_paths or paths (string array) with global offset/limit, or files (object array) for per-file offset/limit.
-If a file fails, the error is included in output and remaining files continue.
-Maximum 50 files per request.`,
+		Description: `Read up to 50 files. Errors are per file. Resume the original list with start_file_index=next_file_index and resume_offset=next_offset (omit if zero).`,
 	}, Handle)
 }
 

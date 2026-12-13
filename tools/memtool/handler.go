@@ -810,21 +810,7 @@ func compareWithSnapshot(reader ProcessReader, snap *memorySnapshot, maxDiffs in
 func Register(server *mcp.Server) {
 	common.SafeAddYieldingTool(server, &mcp.Tool{
 		Name: "memtool",
-		Description: `Process memory tool for reverse engineering and game hacking.
-CheatEngine-style workflow: search -> filter -> filter -> find exact addresses -> write.
-Windows and Linux; macOS is not supported.
-Operations: regions (list memory map), search (value scan or unknown initial value scan, creates session),
-wait_open (Windows: wait for external process starts and retain read-only handles; set poll_interval_ms to tune the interval),
-filter (narrow: exact/changed/unchanged/increased/decreased), undo (restore previous filter),
-read (hex dump), read_chain (resolve base+offset pointer chains, batched), write (modify memory),
-disasm (disassemble live memory -- x86/x64/ARM/ARM64),
-info (session status + values), close (end session),
-struct_search (multi-field pattern), pointer_scan (find pointer chains to address),
-diff (compare memory snapshots).
-read_chain resolves many Cheat-Engine-style pointer chains (base + offset list) in ONE call --
-use it instead of chained read calls when you have several multi-level pointers to follow.
-Windows: running elevated also opens DACL-hardened and higher-integrity processes;
-force_dacl=true reads a same-user process that hardened its own DACL (restored after).`,
+		Description: `Inspect process memory on Windows or Linux. Search creates a session, filter narrows results, undo reverts a filter and close ends the session. Use read_chain for batched pointer chains. See agent_tool_help topic="memtool".`,
 	}, Handle)
 }
 

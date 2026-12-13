@@ -12,7 +12,7 @@ import (
 )
 
 type HelpInput struct {
-	Topic string `json:"topic,omitempty" jsonschema:"Help topic: overview (default), encoding, indentation, tools, debug, analyze, memtool, wintool, codegraph, troubleshooting. tools and analyze return an index; append /section for detail, e.g. analyze/decompile or tools/ssh,sftp"`
+	Topic string `json:"topic,omitempty" jsonschema:"overview (default), encoding, indentation, tools, debug, analyze, memtool, wintool, codegraph, troubleshooting. For tools or analyze request sections like tools/ssh,sftp or analyze/decompile"`
 }
 
 type HelpOutput struct {
@@ -148,81 +148,30 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input HelpInput) (*mc
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "agent_tool_help",
-		Description: `Returns usage guide for agent-tool.
-Call this when you encounter encoding warnings, garbled text, or need to understand agent-tool features.
-Topics: overview, encoding, indentation, tools, debug, analyze, memtool, wintool, codegraph, troubleshooting.
-tools and analyze return a short index; request one part with topic="analyze/decompile" or topic="tools/ssh,sftp".`,
+		Description: `Get tool usage, examples and troubleshooting guidance.`,
 	}, Handle)
 }
 
 func helpOverview() string {
 	return `# agent-tool -- MCP Tool Server for AI Coding Agents
 
-agent-tool provides encoding-aware and indentation-aware file tools.
-It auto-detects file encoding and indentation style, preserving them across edits.
-The compact core profile is loaded by default; core-lite exposes only
-read/write/edit/grep/calc/toolbox. Append +tool names to a preset for extra startup tools
-(--profile core+ssh+copy, AGENT_TOOL_PROFILE, or toolbox operation=profile). Use toolbox operation=describe to
-load one non-core tool's instructions/schema, then operation=call to invoke it.
-compact=true with tool_operation limits describe to one operation; reuse its
-schema_handle to receive only an unchanged acknowledgement.
-This gateway works even when a client ignores dynamic tool-list changes.
-Relative local paths resolve against an explicit workspace, then the client's MCP root.
-read diagnostics, multiread headers and edit/copy path metadata use workspace-relative display; file contents stay unchanged.
-SSH/SFTP remote_root sets a reusable remote working directory; see topic='tools'.
-directory_alias (through toolbox) registers session-only @name/subpath references for local paths and SSH/SFTP targets.
+File edits preserve encoding and local line endings. Relative paths use the workspace or MCP root.
+The default profile is core. For read/write/edit/grep/calc/toolbox only, use core-lite.
+Append tools with +name, e.g. --profile core+copy.
+For unlisted tools, use toolbox(operation="describe", tool="ssh", compact=true, tool_operation="execute"),
+then toolbox(operation="call", tool="ssh", arguments={...}). Reuse schema_handle for unchanged schemas.
 
 ## Current Configuration
 - Fallback encoding: ` + common.GetFallbackEncoding() + `
 
-## Available Tools
-- calc: Calculate addresses and offsets in hex and decimal
-- edit: String replacement with smart indentation + encoding preservation (supports dry_run)
-- read: Encoding-aware file reading with line range support
-- write: Encoding-aware file creation/overwrite
-- grep: Encoding-aware regex content search
-- glob: File pattern matching with ** recursive support
-- listdir: Bounded/pageable directory listing with type, name, and counts-only filters
-- convert_encoding: Convert file encoding (EUC-KR/CP949 <-> UTF-8, BOM, GBK/GB18030, etc.)
-- checksum: Compute file hash (md5, sha1, sha256)
-- file_info: File metadata (size, encoding, mixed line-ending counts, indentation, line count)
-- diff: Compare two files (unified diff output)
-- patch: Apply unified diff patch to a file (supports dry_run)
-- delete: Delete one or up to 100 files/directories with compact batch results (supports dry_run)
-- rename: Rename or move a file/directory (atomic, supports dry_run)
-- proclist: List running processes with PID, name, command line, memory (sensitive args masked)
-- prockill: Kill, suspend, or resume processes by PID or port (tree kill, signal selection, zombie handling, dry_run)
-- procexec: Execute commands as new processes; slow runs yield a job_id (wait/status/tail/cancel/list), background, suspended start
-- ssh: Execute commands on remote servers via SSH (IPv4/IPv6, ProxyJump, session pooling)
-- profile_search: Find named SSH/SFTP, MySQL, Cloudflare, and AWS connections
-- ssh_key: Convert local SSH private keys between PPK, PEM, OpenSSH, and PKCS#8
-- sftp: Transfer files and manage remote filesystems over SSH (upload, download, ls, stat, mkdir, rm, chmod, rename, async transfers)
-- bash: Persistent shell sessions with state retention and raw-retrievable diagnostic compaction
-- download: Download files from URLs with ECH, DoH, proxy, and SSRF protection
-- httpreq: Execute HTTP requests with any method (POST, PUT, DELETE, etc.) for API testing
-- copy: Copy files or directories (recursive, atomic write, permissions preserved, dry_run)
-- mkdir: Create directories with optional permission mode (recursive by default)
-- multiread: Read multiple files in one call (reduces API round-trips)
-- regexreplace: Regex find-and-replace across files or directories (capture groups, encoding-aware, dry_run)
-- query: Read one value from a JSON/YAML/TOML file by dot-notation path (format from extension; saves tokens)
-- netcheck: Network diagnostics: external_ip, dns (A/AAAA/MX/CNAME/TXT/NS/SOA, DoH), tls (certificate expiry, issuer, SANs, protocol, cipher), port (TCP open/closed)
-- mysql: Execute MySQL/MariaDB queries (SELECT -> table format, DML -> affected rows)
-- redis: Execute Redis commands (any command, result formatting)
-- sloc: Count source lines of code (SLOC) with per-language summary
-- debug: Interactive debugger via DAP (breakpoints, stepping, variables, stack traces)
-- analyze: Static binary analysis of PE/ELF/Mach-O: decompile to C, disassemble, xref, call graph, headers, strings, saved annotations (topic='analyze' lists all 29 operations)
-- set_config: Change runtime settings (encoding, file size, SSRF policy, DoH/ECH toggle)
-- directory_alias: Set/list/delete session directory aliases; local workspace or remote connection scope
-- agent_tool_help: This help tool
-- toolbox: Describe/call any tool through one stable gateway; collect yielded jobs (operation=job); optionally manage direct bindings
+## Find a tool
+- toolbox(operation="list") lists tools by group.
+- agent_tool_help(topic="tools") lists guides. Request one or more with topic="tools/read,edit".
+- For analysis, use topic="analyze" or a section such as "analyze/decompile".
+- Dedicated topics: debug, memtool, wintool, codegraph, encoding, indentation, troubleshooting.
 
-## Quick Tips
-- Use 'agent_tool_help' with topic='encoding' for encoding setup guide
-- Use toolbox(operation='describe', tool='ssh'), then toolbox(operation='call', tool='ssh', arguments={...}) for an SSH task
-- Long calls do not block: bash, ssh, sftp, download, analyze, codegraph, and memtool return a job_id after ~15s
-  (procexec after yield_after_sec). Keep working, then toolbox(operation='job', job_action='wait', job_id=...)
-- Job listing/results/cancel are limited to the originating MCP session, across SSH/ProcExec/toolbox.
-- Use 'agent_tool_help' with topic='troubleshooting' for common issues`
+## Long calls
+Slow calls can return job_id after ~15s. Use toolbox(operation="job", job_action="wait", job_id=...) in the originating MCP session. For procexec use its own wait operation.`
 }
 
 func helpEncoding() string {
@@ -335,121 +284,64 @@ calc(expression="0x1000 + 32") returns 0x1000 + 32 = 0x1020 (4128).
 Up to 256 bits without wrapping, shifts 0..255. One expression per line, up to 64 lines and 4096 bytes.
 
 ## edit
-Replace text in a file with smart indentation and encoding preservation.
-Line-ending aware: old_string matches whether the file uses CRLF or LF, and the
-newlines in new_string follow the region being edited. Files mixing CRLF and LF
-(a CRLF-era file with later LF-only edits) match in either region and keep the
-bytes outside the edit unchanged.
-When new_string contains non-ASCII text, the result echoes those words back so
-you can check them: a string composed as \uXXXX escapes hides its own typos
-(one wrong hex digit is still a valid character), and rendering it as text is
-the only way to spot that. U+FFFD in the input is reported as corruption.
-Parameters: file_path, old_string, new_string, replace_all, dry_run, indent_style, encoding, expected_hash
-The source hash is captured with the text and checked again before saving.
+Replace exact text while preserving encoding and local line endings.
+old_string matches LF or CRLF. Check echoed non-ASCII replacements for typos.
+U+FFFD warns that input text may already be corrupted.
 
 ## multiedit
-Apply several old_string -> new_string replacements to one file in a single call.
-Edits run in order, each seeing the previous result, and the whole batch is
-atomic: if one edit fails the file is left untouched. Matching, indentation and
-line-ending behavior are identical to edit.
-Parameters: file_path, edits (array of old_string/new_string/replace_all), dry_run,
-encoding, indent_style, expected_hash. Later edits detect the style of the current batch result.
+Apply ordered edits atomically to one file. Each edit sees the previous result and its indentation.
+Each entry takes old_string, new_string and optional replace_all. Failure leaves the file untouched.
 
 ## read
-Read a file with encoding auto-detection. Returns content with line numbers.
-Image files (PNG, JPG, GIF, BMP, WebP, TIFF, ICO) are returned as base64 ImageContent.
-SVG files are returned as text. Supports negative offset to read from end.
-Offset accepts an integer, string range "100-200", or [start, end] integer array.
-end_line caps the resolved start, including an explicit offset; past EOF returns no lines.
-LF, CRLF and CR are logical line breaks across read, multiread, file_info, grep and patch.
-Defaults: 400 lines, max_output_chars=32768, max_line_chars=4000. When output is
-incomplete, truncated=true and next_offset identify the exact continuation.
-Use all=true to remove the default line limit; the character safety budget remains.
-Relative paths use the configured workspace or client MCP root. Hash output can be
-disabled with include_hash=false. Hashes describe the same raw bytes as the returned text.
-max_output_chars is 256..131072. A first line exceeding the available budget is
-visibly shortened, so line-based paging can advance; raise the budget to inspect it in full.
-Parameters: file_path, offset, limit, start_line, end_line, all, max_output_chars,
-max_line_chars, include_hash, encoding
+Read numbered text or raster images. SVG stays text. LF, CRLF and CR count as line breaks.
+offset accepts a 1-based line, negative from end, "100-200" or [100,200]. end_line is inclusive.
+Resume truncated output at next_offset. all=true removes the line cap only.
+For a shortened line, retry that line with higher max_line_chars and max_output_chars.
+include_hash returns SHA-256 of the raw file bytes.
 
 ## write
 Create or overwrite a file. Preserves encoding for existing files.
 U+FFFD in the content is reported: it means the text was already corrupted
 before reaching the tool and the original characters cannot be recovered.
-Parameters: file_path, content, encoding
 
 ## grep
-Search file contents with regex. Encoding-aware.
-LF, CRLF and CR are line terminators in every output mode, matching read's
-line numbers. End-anchored patterns work with each form, and files_with_matches
-does not silently stop at a long line.
-Output modes: content (default, matching lines), files_with_matches (paths only), count (match counts).
-Context: use before/after/context to include surrounding lines (like grep -B/-A/-C).
-Defaults: max_results=100, max_line_chars=4000, max_output_chars=32768.
-max_results can be raised to 100000; returned text remains bounded by the line
-and total-output budgets. context/before/after accept at most 1000 lines.
-When additional output exists, has_more=true and next_cursor continues without
-rescanning or repeating matches (cursor paging is unavailable with context lines).
-Directory search skips binary files (known extensions plus a NUL-byte content
-sniff), hidden/generated directories, and root .gitignore/.ignore matches by default.
-Use include_hidden/include_ignored to opt in. Paths are relative by default.
-Parameters: pattern, path, glob, ignore_case, max_results, output_mode,
-output_format (compact default or classic), context, before, after,
-max_line_chars, max_output_chars, cursor, relative_paths, include_hidden, include_ignored
+Search text by regex. Use output_mode=files_with_matches for paths or count for counts.
+Line numbers match read across LF, CRLF and CR. Use before/after for asymmetric context.
+Pass next_cursor as cursor for more results. Omit context lines when paging.
+Directory scans skip binaries, hidden directories, generated paths and .gitignore/.ignore matches.
+Use include_hidden or include_ignored to expand the search.
 
 ## glob
 Find files by glob pattern; ** matches recursively.
 Results are sorted and paged with limit/next_cursor; has_more and truncation are never silent. Root
 .gitignore/.ignore matches and generated/hidden paths are skipped by default.
-Parameters: pattern, path, relative_paths, limit, max_output_chars, cursor,
-include_hidden, include_ignored
 
 ## listdir
-List directory contents with bounded, pageable output.
-Defaults: flat=true, max_depth=3, max_entries=500 (maximum 10000).
-When has_more=true, pass next_cursor back as cursor to fetch the next page.
-Use directories_only or files_only to filter by type (not both).
-Use name_pattern for one entry-name glob (for example A* or *.go), or include
-for multiple OR glob patterns. Directories are still traversed when their own
-names do not match, so matching descendants can be returned.
-Use counts_only=true to return matching counts without listing names.
-Use flat=false for visual tree structure with connectors.
-Use relative_paths=true to show root as '.' instead of full absolute path (saves tokens).
-Parameters: path, max_depth, max_entries, cursor, relative_paths, flat,
-directories_only, files_only, name_pattern, include (array), counts_only
-Returns: tree, returned_files, returned_dirs, total_files, total_dirs,
-truncated, has_more, next_cursor
+List entries. Pass next_cursor as cursor when has_more is true.
+Choose files_only or directories_only. Name filters do not prevent traversal of unmatched directories.
+Use include=["A*", "*.go"] for multiple globs, counts_only for totals or flat=false for a tree.
 
 ## convert_encoding
 Convert a file's encoding to a different character set.
 Supports: UTF-8, UTF-8-BOM, EUC-KR, Shift_JIS, ISO-8859-1, UTF-16, ASCII, Windows-1252, Big5, GB18030.
-Parameters: file_path, to_encoding, from_encoding (optional source charset override).
-GBK is distinct from GB18030; GB2312 is a compatibility alias for GBK.
-Unsupported target characters return an error and leave original bytes unchanged.
 
 ## checksum
 Compute file hash checksum. Reads raw bytes (no encoding conversion).
-Parameters: file_path, algorithm (md5, sha1, sha256; default sha256)
 
 ## file_info
 Returns detailed file metadata: size, encoding, line ending, indentation, line count.
 Mixed newlines are reported with separate CRLF, LF, and CR counts.
-Parameters: file_path, encoding
 
 ## diff
 Compare two files and output unified diff. Encoding-aware.
 Lines are compared with their endings normalized, so files differing only in
 line endings report that explicitly instead of an empty diff.
-Parameters: file_a, file_b, encoding_a, encoding_b, context_lines (default 3; 0 for none).
-Identical decoded text with different encoding/BOM bytes is reported separately.
-CR/LF placement and missing-final-newline differences are distinct.
 
 ## patch
 Apply unified diff patch to a file. Verifies context lines before applying.
 Each line keeps its own ending, so a file mixing CRLF and LF is not rewritten,
 and a file without a trailing newline does not gain one. Lines the patch adds
 take the ending of the line they replace.
-Parameters: file_path, patch, dry_run, encoding, expected_hash
 
 ## delete
 Delete one file/directory, or up to 100 targets with file_paths.
@@ -461,18 +353,15 @@ refuses filesystem roots, the workspace root, the user home directory, system
 paths, and trees containing symlinks. Errors explain why deletion stopped and
 whether a partial deletion may have occurred.
 Use dry_run=true with recursive=true to preview file/directory counts and bytes.
-Parameters: file_path, file_paths, recursive, dry_run
 
 ## rename
 Rename or move a file/directory. Uses os.Rename (atomic operation).
 Fails if destination already exists.
 Use dry_run=true to preview.
-Parameters: old_path, new_path, dry_run
 
 ## proclist
 List running processes with PID, name, command line arguments, and memory usage.
 Sensitive data in command lines (passwords, tokens, Bearer) is automatically masked.
-Parameters: filter (name search), port (find process using specific port)
 
 ## prockill
 Kill, suspend, or resume a process by PID or port number.
@@ -480,64 +369,28 @@ Supports tree kill (process + all children), signal selection (kill/term/hup/int
 Use signal=stop to suspend and signal=cont to resume a process.
 On Linux, can detect and handle zombie processes by signaling their parent.
 Use dry_run=true to preview. Safety: refuses PID 0/1 and self.
-Parameters: pid, port, signal, tree, include_zombies, dry_run
 
 ## procexec
-Execute a command as a new process without blocking the agent for long.
-WARNING: Executes arbitrary commands on the host system.
-Yielding: a run waits up to yield_after_sec (default 15, max 300). If the process finishes in time
-the full result is returned as usual. Otherwise the call returns job_id plus the last output lines
-while the process keeps running, so the agent can answer the user or do other work meanwhile.
-Job operations (job_id required except list):
-  wait    block up to wait_sec (default 30, max 300); returns the final result once finished.
-          Cancelling the wait call does not stop the job.
-  status  non-blocking snapshot (final result if finished, recent output if running)
-  tail    last tail_lines lines per stream (default 20, max 1000). Passing tail_lines to wait/status
-          also limits a finished job to its tail (use for progress-refresh output such as watch loops)
-  cancel  kill the whole tree via a job object on Windows (also orphaned grandchildren), process group on Unix.
-          A requested cancel is not an error; cancelling a finished job returns its result
-  list    all jobs; finished jobs are kept for 1 hour, at most 32 running at once
-timeout_sec is the hard lifetime limit (default 600, max 7200), not how long the call blocks;
-a killed job reports status=timed_out with the output captured so far.
-background=true returns job_id immediately, still captures output, and has no implicit time limit
-(use it for servers). Jobs do not survive an agent-tool restart.
-Use suspended=true to start in suspended state (Windows: CREATE_SUSPENDED, Linux: SIGSTOP),
-detached and without output capture. Use prockill with signal=cont to resume it.
-Final output compacts repeated diagnostics by default. output_view=raw disables it.
-When compacted, retrieve the bounded original for 30 minutes with toolbox operation=output and raw_output_id.
-Parameters: operation, command, args, cwd, env, timeout_sec, yield_after_sec, background, suspended,
-job_id, wait_sec, tail_lines, max_output_chars, output_view
+Run a host command. After yield_after_sec the process continues and returns job_id.
+Use operation=wait with job_id for completion, status for a snapshot or tail for recent output.
+Stopping a wait leaves the job running. cancel terminates the process tree.
+timeout_sec limits process lifetime. A timed_out result includes captured output.
+background=true returns immediately with no default timeout. Jobs end on server restart.
+Use list to find jobs. Up to 32 run at once. Finished jobs remain for an hour.
+suspended=true starts detached without capture. Resume with prockill signal=cont.
+Use output_view=raw to keep repeated diagnostics or retrieve raw_output_id via toolbox operation=output within 30 minutes.
 
 ## ssh
-Execute commands on a remote server via SSH. Supports IPv4 and IPv6.
-Supports password and key-based authentication (PEM, OpenSSH, and PuTTY PPK formats). SSH agent auto-used on Unix.
-Sessions are pooled and reused (idle timeout: 30 min, max: 20 sessions).
-Pool identity includes the MCP session, authentication, host-key policy, and ProxyJump settings.
-Connection handles and disconnect affect only the calling MCP session.
-Host key verification: strict (known_hosts required), tofu (trust on first use, default), none (insecure).
-ProxyJump: use jump_host to connect through a bastion (e.g. reach IPv6-only servers via IPv4 bastion).
-Foreground output defaults to 32768 bytes with original byte counts. output_mode
-selects head_tail (default), head, or tail retention.
-For Windows scripts use powershell_script instead of command (UTF-8, max 4 MiB).
-Uploads a unique temporary script through SSH stdin, executes it, and cleans up after
-success/failure. Long standalone EncodedCommand invocations are staged automatically.
-Preparation shares timeout_sec with execution. Unconfirmed remote completion or
-deletion is reported separately as cleanup_warning, including for background jobs.
-Non-zero remote exits return IsError=true. For long-running commands, use background=true or
-	operation=start, then operation=wait/status/tail/cancel with job_id (tail_lines defaults to 50; wait_sec 30, max 300).
-	SSH jobs share the job registry, so toolbox operation=job also lists and waits on them.
-	powershell_script forces UTF-8 output and silences progress records, so non-English hosts return readable text.
-	connection_profile resolves a local profile (find names with profile_search); connection_id reuses its
-	connection fields for 30 minutes. remote_root in a profile or first call is also
-	retained in connection_id and shared with SFTP. Each command starts in that root;
-	failed cwd setup prevents execution. remote_shell: posix (default), cmd (default
-	for Windows drive roots), powershell. Windows CMD+remote_root requires PowerShell.
-	quiet suppresses banners, echo_command defaults false, and result_only returns
-	stdout/stderr/exit_code JSON. stdout/stderr are never rewritten.
-	Parameters: operation, background, job_id, tail_lines, host, port, user, password,
-	key_file, passphrase, use_agent, command, powershell_script, disconnect, host_key_check, timeout_sec,
-	max_output_chars, output_mode, jump_host, jump_port, jump_user, jump_password,
-	jump_key_file, jump_passphrase, connection_profile, connection_id, remote_root, remote_shell, quiet, echo_command, result_only
+Run a remote command. Use profile_search to find connection_profile or reuse connection_id in this session.
+Connections expire after 30 idle minutes. Use jump_host for a bastion.
+host_key_check defaults to tofu (trust on first use). strict requires known_hosts. none disables verification.
+remote_root persists with connection_id across SSH/SFTP. A failed directory change stops execution.
+remote_shell defaults to posix or cmd for Windows drive roots. CMD with remote_root requires PowerShell.
+For Windows use powershell_script (UTF-8, max 4 MiB). Preparation counts toward timeout_sec.
+Check cleanup_warning for unconfirmed completion or removal of temporary scripts.
+For long jobs use operation=start, then wait/status/tail/cancel with job_id.
+Nonzero exits set IsError. result_only returns stdout/stderr/exit_code JSON.
+Use output_mode=head or tail to change the default head_tail retention.
 
 ## profile_search
 Find named SSH/SFTP, MySQL, Cloudflare, and AWS connections by non-secret profile metadata.
@@ -566,47 +419,24 @@ openssh (modern OpenSSH), or pkcs8. RSA, ECDSA, Ed25519, and DSA are supported w
 the target format permits them. output_passphrase is supported for ppk and openssh;
 legacy encrypted PEM is intentionally not generated. The tool never returns key
 material, writes new files with mode 0600, and refuses replacement unless overwrite=true.
-Parameters: operation (convert), input_path, output_path, output_format,
-  input_passphrase, output_passphrase, comment, overwrite
 
 ## sftp
-Transfer files and manage remote filesystems over SSH (SFTP protocol).
-Reuses SSH session pool -- same authentication, session reuse, and idle timeout (30 min) as ssh tool.
-remote_root (from profile, connection_id, or call) anchors relative remote_path,
-rename new_path and batch destinations. Generated path metadata is relative to
-the local workspace / remote root. Absolute outside paths keep their meaning;
-remote_root is a working directory, not a filesystem sandbox.
-	Sync operations: upload (local->remote), upload_many (up to 100 files over one session),
-	download (remote->local), ls, stat, mkdir, rm, chmod, rename.
-Async operations: upload_async, download_async (returns transfer_id), status (check progress), cancel.
-Status/cancel is restricted to the originating MCP session; status rechecks current aliases and shows exact remote paths when aliases no longer match.
-Max transfer size: 2 GB. Recursive delete limited to 10,000 items. Dangerous paths (/, /home, /etc, etc.) protected.
-Parameters: host, port, user, password, key_file, passphrase, use_agent, host_key_check,
-  jump_host, jump_port, jump_user, jump_password, jump_key_file, jump_passphrase,
-	  operation, local_path, remote_path, uploads, recursive, mode, new_path, overwrite,
-	  transfer_id, connection_profile, connection_id, remote_root, remote_shell, quiet, result_only
+Transfer files over SSH. Reuse connection_id and remote_root from ssh in this session.
+remote_root anchors relative paths, including rename and batch targets. Absolute paths can go outside it.
+Use upload_many for up to 100 files. upload_async and download_async return transfer_id for status or cancel.
+Max 2 GB per file. Recursive removal is limited to 10000 items and rejects protected paths.
 
 ## bash
-Persistent shell sessions that maintain working directory, environment variables, and state across calls.
-Sessions are pooled (max 5, idle timeout 30 min). Uses sentinel markers for output delimitation.
-session_id, including default, belongs to the calling MCP session. Other clients cannot reuse or disconnect it.
-At capacity, only the caller's idle shell can be evicted; otherwise creation fails.
-Platform: bash/sh on Unix, pwsh/git-bash/powershell/cmd on Windows (auto-detected, priority order).
-Use disconnect=true to close a session.
-Output defaults to 32768 bytes and preserves head+tail with explicit truncation metadata.
-Repeated diagnostics are compacted by default; output_view=raw disables it. When compacted,
-retrieve the bounded original for 30 minutes with toolbox operation=output and raw_output_id.
-A command still running after ~15s returns a job_id while it keeps running; collect the result with
-toolbox operation=job job_action=wait job_id=<id>. timeout_sec stays the kill limit. A session runs one
-command at a time: while its yielded command runs, a new call on that session fails fast with guidance;
-use another session_id. For servers or live output, prefer procexec (background=true, operation=tail).
-Parameters: command, cwd (initial directory for new sessions), session_id (default: "default"), timeout_sec (default 120, max 600), output_view, disconnect
+Run one command at a time per session_id. Working directory and environment persist.
+Sessions belong to this MCP client and expire after 30 idle minutes. Use disconnect=true to close one.
+After ~15s collect job_id via toolbox operation=job job_action=wait. timeout_sec limits runtime.
+Use another session_id while busy. For live output use procexec with background=true and operation=tail.
+Output keeps the head and tail. For compacted diagnostics use raw_output_id with toolbox operation=output within 30 minutes.
 
 ## download
 Download a file from a URL and save it to disk. Supports binary and text files.
 ECH and DoH enabled by default. Cloud metadata SSRF protection. HTTP and SOCKS5 proxy support.
 Atomic file write (temp file + rename). Auto-creates parent directories.
-Parameters: url, output_path, headers, overwrite, timeout_sec (default 60, max 600), max_size_mb (default 100, max 2048), proxy_url, no_doh, no_ech
 
 ## httpreq
 Execute HTTP requests with any method (GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS).
@@ -614,7 +444,6 @@ Vault profiles use connection_profile and profile_kind. Cloudflare uses api.clou
 ECH and DoH enabled by default. Cloud metadata SSRF protection. HTTP and SOCKS5 proxy support.
 DLP: POST/PUT/PATCH bodies are scanned for sensitive data (PEM keys, AWS keys, tokens, .env dumps) and blocked before transmission.
 Response body is truncated at max_response_kb. Binary responses show Content-Type and size only.
-Parameters: url, method, body, headers, content_type (default application/json), timeout_sec (default 30, max 120), max_response_kb (default 32, max 128), proxy_url, no_doh, no_ech
 
 ## directory_alias
 Register session-only directory shortcuts through toolbox describe/call.
@@ -629,56 +458,28 @@ File path whitespace is preserved. Equivalent SSH defaults keep the same alias s
 Session/workspace/remote-target scopes are separate; names are case-sensitive,
 at most 64 aliases per scope. Unknown aliases and .. / rooted / colon suffixes fail.
 Use ./@literal for actual names beginning with @. This is not a symlink sandbox.
-Parameters: operation, aliases, names, overwrite, connection_profile, connection_id
 
 ## copy
 Copy a file or directory. Supports recursive directory copying.
 Uses atomic write (temp file + rename) and preserves file permissions.
 Relative paths use the configured workspace or client MCP root; dangerous paths are blocked.
-Parameters: source, destination, overwrite (default false), dry_run (default false)
 
 ## mkdir
 Create a directory. Creates parent directories by default (like mkdir -p).
 Supports permission mode in octal (e.g. 0755, 0700) -- applied on Unix/Linux.
 Use dry_run=true to preview what would be created.
-Parameters: path, recursive (default true), mode (octal, default 0755), dry_run
 
 ## multiread
-Read multiple files in a single call to reduce API round-trips.
-Each file is read with encoding auto-detection and line numbering.
-Files are separated with headers. Errors on individual files don't stop processing.
-Defaults: 200 lines per file and 32768 total characters. Per-file and overall
-next_offset/next_file_index metadata identify continuation. Hashes are opt-in.
-Resume the SAME original input list with start_file_index=next_file_index and
-resume_offset=next_offset (omit resume_offset when zero). The resumed offset
-applies only within that file's original window; later files retain their original ranges.
-Global encoding can be overridden by files entries\' encoding. Existing BOMs win.
-Relative paths use the configured workspace or client MCP root.
-Parameters: file_paths (array, max 50), files (path/offset/limit/encoding entries),
-offset, limit, all, max_output_chars (256..131072), max_line_chars, include_hash,
-encoding, start_file_index, resume_offset
+Read up to 50 files. Use file_paths for shared ranges or files for per-file path, offset, limit and encoding.
+BOM takes priority. Errors are per file. Hashes are opt-in.
+Resume the same list with start_file_index=next_file_index and resume_offset=next_offset (omit if zero).
+Only the first resumed file changes its starting line.
 
 ## regexreplace
-Regex find-and-replace in files or across directories.
-Directory work is per-file, not an all-or-nothing transaction. Partial failures
-report error_count and bounded ERROR samples; successful changes are retained.
-max_files caps matching files, with limit_reached=true when that cap is reached.
-Use encoding to override the source charset; retry only failed files after a partial result.
-Supports capture groups ($1, $2, ${name}) in replacement strings.
-Encoding-aware: preserves original file encoding.
-Replacement newlines follow the newline style of the region each match sits in,
-so mixed CRLF/LF files are not rewritten. Converting line endings on purpose is
-the exception: a pattern that requires a CR ("\r\n") or a replacement containing
-one is written verbatim, so CRLF <-> LF conversion works.
-The pattern side is matched against decoded text with its newlines intact: use
-\r?\n for a line break and (?m) with \r?$ for end-of-line, or a CRLF file will
-not match. When nothing matches, the result says how many scanned files use CRLF.
-Skips binary files by extension and NUL-byte content sniff, so an on-disk
-index or compiled artifact is never rewritten.
-Atomic write for each modified file.
-Parameters: pattern, replacement, path (file or directory), glob, ignore_case, dry_run,
-encoding, max_files (default 100 matching files). Reports files_scanned,
-error_count, limit_reached and truncated. ERROR samples are bounded.
+Replace regex matches in text files. Preview with dry_run and use $1 or named captures.
+Patterns see original newlines. Use \r?\n for line breaks and (?m)\r?$ for CRLF line ends.
+Replacements preserve encoding and local newlines. Patterns requiring CR or replacements containing CR allow explicit newline conversion.
+Check error_count and limit_reached. max_files counts matching files. Successful edits persist, so retry only failures.
 
 ## query
 Read one value from a JSON, YAML or TOML file by a dot-notation path, without loading the file into context.
@@ -686,7 +487,6 @@ Format comes from the extension (.json, .yaml/.yml, .toml); pass format=json|yam
 Supports nested keys (a.b.c), array indices ([0], [-1] for last), and wildcards ([*] for all elements).
 Examples: "scripts.build", "services.web.ports[0]", "tool.poetry.name", "users[*].email".
 Returns the value with its type; objects and arrays print as JSON, TOML datetimes as RFC3339.
-Parameters: file_path, query, format, max_output_chars
 
 ## netcheck
 Network diagnostics: external IP, DNS records, TLS certificate and TCP port checks.
@@ -698,7 +498,6 @@ One operation per call:
   for host:port (default 443, timeout_sec default 10, max 30)
 - port: whether TCP port on host is OPEN or CLOSED, with response time or the failure
   (refused, timeout, DNS); port required, timeout_sec default 5, max 30
-Parameters: operation, host, record_type, use_doh, doh_endpoint, port, timeout_sec
 
 ## mysql
 Execute SQL queries on a MySQL/MariaDB server.
@@ -710,9 +509,6 @@ Connections use utf8mb4 for client, connection, and result text.
 Set tls=true to use verified TLS 1.2 or newer.
 Defaults: max_rows=1000, max_columns=100, max_value_chars=200,
 max_output_chars=32768 (max 131072). Use SQL LIMIT/OFFSET for deterministic paging.
-Parameters: host, port (default 3306), user, password, database, query,
-timeout_sec (default 30, max 120), tls, max_rows, max_columns,
-max_value_chars, max_output_chars
 
 ## redis
 Execute Redis commands on a Redis server.
@@ -721,29 +517,15 @@ Results are formatted by type (string, integer, array, nil).
 Supports TLS connections. Connection is opened and closed per call.
 TLS certificate verification uses the requested hostname even when SSRF-safe resolution connects to an IP address.
 Defaults: max_value_chars=200, max_output_chars=32768 (max 131072).
-Parameters: host, port (default 6379), password, db (default 0), command,
-args (array), timeout_sec (default 30, max 120), tls, max_value_chars,
-max_output_chars
 
 ## sloc
 Count source lines of code (SLOC) in a file or directory.
 Returns per-language summary with file count, total lines, and blank lines.
 Recognizes 70+ languages by file extension. Skips node_modules, .git, vendor, dist, build.
-Parameters: path (file or directory), glob (filter pattern), max_depth, show_files,
-skip_blank, max_output_chars (default 32768, max 131072)
 
 ## debug
-Interactive debugger using Debug Adapter Protocol (DAP).
-Supports any language with a DAP-compatible adapter (dlv for Go, debugpy for Python, codelldb/lldb-dap for C/C++/Rust).
-Uses a single tool with operation parameter for all debug actions.
-Operations: launch, attach, set_breakpoints, continue, next, step_in, step_out, pause, threads, stack_trace, scopes, variables, evaluate, disconnect, status.
-Session-based: launch/attach creates a session, subsequent operations use session_id.
-Stepping operations (continue, next, step_in, step_out) block until a stopped event (breakpoint, step completion) or timeout.
-Use operation=status to poll for events (output, state changes) between operations.
-Parameters: session_id, operation, adapter_command, adapter_args, address, launch_args (JSON),
-  source_path, breakpoints (JSON array), thread_id, frame_id, variables_reference,
-  expression, context, timeout_sec, start, max_results, max_value_chars,
-  max_output_chars, variable_filter, start_module, module_count
+Launch or attach via a DAP adapter. Reuse session_id for later calls.
+Stepping waits for a stop or timeout. Use status for pending events and topic="debug" for setup.
 
 ## analyze
 Static binary analysis of PE/ELF/Mach-O files: decompile to C, disassemble, xref, call graph, headers, strings, user annotations.
@@ -754,8 +536,7 @@ Change agent-tool runtime configuration.
 Supports: fallback_encoding, encoding_warnings, max_file_size_mb, allow_symlinks, workspace.
 SSRF policy: allow_http_private (default false), allow_mysql_private, allow_redis_private, allow_ssh_private (default true).
 Network: enable_doh (DNS over HTTPS, default true), enable_ech (Encrypted Client Hello, default true).
-Call with no arguments to view current config.
-Parameters: fallback_encoding, encoding_warnings, max_file_size_mb, allow_symlinks, workspace, allow_http_private, allow_mysql_private, allow_redis_private, allow_ssh_private, enable_doh, enable_ech`
+Call with no arguments to view current config.`
 }
 
 func helpDebug() string {

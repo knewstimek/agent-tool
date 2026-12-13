@@ -16,18 +16,18 @@ import (
 )
 
 type ListDirInput struct {
-	Path            string      `json:"path,omitempty" jsonschema:"Directory to list. Relative paths use the configured workspace or MCP client root"`
+	Path            string      `json:"path,omitempty" jsonschema:"Directory to list"`
 	FilePath        string      `json:"file_path,omitempty" jsonschema:"Alias for path"`
-	MaxDepth        interface{} `json:"max_depth,omitempty" jsonschema:"Maximum depth for traversal. Default: 3"`
-	MaxEntries      interface{} `json:"max_entries,omitempty" jsonschema:"Maximum entries to return per page. Default: 500, maximum: 10000"`
-	Cursor          string      `json:"cursor,omitempty" jsonschema:"Opaque continuation cursor returned by a previous listdir call"`
-	RelativePaths   interface{} `json:"relative_paths,omitempty" jsonschema:"Show paths relative to the root. Saves tokens: true or false. Default: false"`
-	Flat            *bool       `json:"flat,omitempty" jsonschema:"Flat listing without tree connectors (one path per line). Default: true"`
-	DirectoriesOnly interface{} `json:"directories_only,omitempty" jsonschema:"Return directories only while still traversing them: true or false. Default: false"`
-	FilesOnly       interface{} `json:"files_only,omitempty" jsonschema:"Return files only: true or false. Default: false"`
-	NamePattern     string      `json:"name_pattern,omitempty" jsonschema:"Glob matched against each entry name, for example A* or *.go"`
-	Include         []string    `json:"include,omitempty" jsonschema:"Additional entry-name glob patterns. An entry is included when any pattern matches"`
-	CountsOnly      interface{} `json:"counts_only,omitempty" jsonschema:"Return matching directory/file counts without listing names: true or false. Default: false"`
+	MaxDepth        interface{} `json:"max_depth,omitempty" jsonschema:"Max depth (default 3)"`
+	MaxEntries      interface{} `json:"max_entries,omitempty" jsonschema:"Per page (default 500, max 10000)"`
+	Cursor          string      `json:"cursor,omitempty" jsonschema:"Previous next_cursor"`
+	RelativePaths   interface{} `json:"relative_paths,omitempty" jsonschema:"Relative to root (default false)"`
+	Flat            *bool       `json:"flat,omitempty" jsonschema:"One path per line (default true), false for tree"`
+	DirectoriesOnly interface{} `json:"directories_only,omitempty" jsonschema:"Traverse and return directories only (default false)"`
+	FilesOnly       interface{} `json:"files_only,omitempty" jsonschema:"Files only (default false)"`
+	NamePattern     string      `json:"name_pattern,omitempty" jsonschema:"Entry-name glob, e.g. *.go"`
+	Include         []string    `json:"include,omitempty" jsonschema:"Additional name globs, match any"`
+	CountsOnly      interface{} `json:"counts_only,omitempty" jsonschema:"Counts without names (default false)"`
 }
 
 type ListDirOutput struct {
@@ -425,12 +425,7 @@ func decodeCursor(cursor string) (cursorPayload, error) {
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "listdir",
-		Description: `Lists directory contents with bounded, pageable output.
-Default: flat listing, max_depth=3, max_entries=500.
-When has_more=true, pass next_cursor as cursor to fetch the next page.
-Filter by type with directories_only or files_only, and by entry-name glob with name_pattern (single) or include (multiple OR patterns, e.g. ["A*", "*.go"]).
-Use counts_only=true for counts without names, flat=false for a visual tree, and relative_paths=true to save tokens.
-Skips hidden entries and common build/vendor directories during recursion.`,
+		Description: `List directory entries. Pass next_cursor as cursor for more. Recursion skips hidden entries and common build/vendor directories.`,
 	}, Handle)
 }
 

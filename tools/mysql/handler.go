@@ -41,11 +41,11 @@ type MySQLInput struct {
 	Database          string      `json:"database,omitempty" jsonschema:"Database name to connect to"`
 	Query             string      `json:"query" jsonschema:"SQL query to execute,required"`
 	TimeoutSec        interface{} `json:"timeout_sec,omitempty" jsonschema:"Query timeout in seconds. Default: 30, Max: 120"`
-	TLS               interface{} `json:"tls,omitempty" jsonschema:"Use verified TLS encryption: true or false. Default: false"`
+	TLS               interface{} `json:"tls,omitempty" jsonschema:"Use verified TLS encryption (default false)"`
 	MaxRows           int         `json:"max_rows,omitempty" jsonschema:"Maximum rows returned by SELECT-like queries. Default: 1000, Max: 10000"`
 	MaxColumns        int         `json:"max_columns,omitempty" jsonschema:"Maximum columns displayed. Default: 100, Max: 1000"`
 	MaxValueChars     int         `json:"max_value_chars,omitempty" jsonschema:"Maximum characters displayed per cell. Default: 200, Max: 10000"`
-	MaxOutputChars    int         `json:"max_output_chars,omitempty" jsonschema:"Maximum total returned text characters. Default: 32768, Max: 131072"`
+	MaxOutputChars    int         `json:"max_output_chars,omitempty" jsonschema:"Total chars (default 32768, max 131072)"`
 	ConnectionProfile string      `json:"connection_profile,omitempty" jsonschema:"Encrypted MySQL profile from profile_search(kind=mysql). Omit host, port, user, password, database, and tls."`
 }
 
@@ -513,7 +513,7 @@ func sanitizeError(err error, password string) string {
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name:        "mysql",
-		Description: `Run MySQL/MariaDB SQL over an utf8mb4 connection. SELECT-like statements return bounded tables; others return affected rows and insert ID. Connections close after each call. tls=true verifies TLS; use SQL LIMIT/OFFSET for deterministic paging.`,
+		Description: `Run MySQL/MariaDB SQL over utf8mb4. Page bounded results with LIMIT/OFFSET. Writes return affected rows and insert ID. Each call closes its connection.`,
 	}, Handle)
 }
 

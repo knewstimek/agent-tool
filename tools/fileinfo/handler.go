@@ -13,8 +13,8 @@ import (
 )
 
 type FileInfoInput struct {
-	Encoding string `json:"encoding,omitempty" jsonschema:"Charset override, e.g. CP949; overrides .editorconfig, BOM takes priority"`
-	FilePath string `json:"file_path,omitempty" jsonschema:"File path. Relative paths use workspace/MCP root"`
+	Encoding string `json:"encoding,omitempty" jsonschema:"Charset override. Priority: BOM, encoding, .editorconfig"`
+	FilePath string `json:"file_path,omitempty" jsonschema:"File path"`
 	Path     string `json:"path,omitempty" jsonschema:"Alias for file_path"`
 }
 
@@ -101,9 +101,7 @@ Total lines: %d`,
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "file_info",
-		Description: `Returns detailed file metadata: size, encoding, line ending, indentation style, and line count.
-Mixed line endings are reported with separate CRLF, LF, and CR counts.
-Uses the same encoding detection as read/edit (chardet + .editorconfig).`,
+		Description: `Report size, encoding, indentation, line count and separate CRLF, LF and CR counts.`,
 	}, Handle)
 }
 

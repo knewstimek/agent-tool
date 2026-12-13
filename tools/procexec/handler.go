@@ -46,20 +46,20 @@ var dangerousEnvKeys = map[string]bool{
 }
 
 type ProcExecInput struct {
-	Operation      string      `json:"operation,omitempty" jsonschema:"run (default), status, wait, tail, cancel, or list. status/wait/tail/cancel need job_id"`
+	Operation      string      `json:"operation,omitempty" jsonschema:"run (default), list, or status/wait/tail/cancel with job_id"`
 	Command        string      `json:"command,omitempty" jsonschema:"Command to execute (required for run)"`
 	Args           []string    `json:"args,omitempty" jsonschema:"Command arguments"`
-	Cwd            string      `json:"cwd,omitempty" jsonschema:"Working directory. Relative paths use workspace/MCP root"`
+	Cwd            string      `json:"cwd,omitempty" jsonschema:"Working directory"`
 	Env            []string    `json:"env,omitempty" jsonschema:"Environment variables in KEY=VALUE format. Inherits parent environment by default"`
-	TimeoutSec     interface{} `json:"timeout_sec,omitempty" jsonschema:"Hard kill limit for the whole process lifetime in seconds (default 600, max 7200; background default: none). Does not make the call block longer; see yield_after_sec"`
-	YieldAfterSec  interface{} `json:"yield_after_sec,omitempty" jsonschema:"Seconds to wait for completion before returning a job_id while the process keeps running (default 15, max 300)"`
-	Background     interface{} `json:"background,omitempty" jsonschema:"Return a job_id immediately (output is still captured): true or false. Default: false"`
-	Suspended      interface{} `json:"suspended,omitempty" jsonschema:"Start process in suspended state, detached and without output capture. Windows: CREATE_SUSPENDED, Linux: SIGSTOP: true or false. Default: false"`
-	JobID          string      `json:"job_id,omitempty" jsonschema:"Job ID returned by a yielded or background run"`
+	TimeoutSec     interface{} `json:"timeout_sec,omitempty" jsonschema:"Kill after seconds (default 600, background unlimited, max 7200)"`
+	YieldAfterSec  interface{} `json:"yield_after_sec,omitempty" jsonschema:"Wait before returning job_id (default 15s, max 300)"`
+	Background     interface{} `json:"background,omitempty" jsonschema:"Return job_id immediately, log to files (default false)"`
+	Suspended      interface{} `json:"suspended,omitempty" jsonschema:"Detached without capture. Resume via prockill signal=cont (default false)"`
+	JobID          string      `json:"job_id,omitempty" jsonschema:"From yielded or background run"`
 	WaitSec        interface{} `json:"wait_sec,omitempty" jsonschema:"For operation=wait: seconds to block for completion (default 30, max 300)"`
-	TailLines      int         `json:"tail_lines,omitempty" jsonschema:"Lines per stream for a running job or operation=tail (default 20, max 1000). Set on wait/status to get only the tail of a finished job (e.g. progress-refresh commands)"`
-	MaxOutputChars int         `json:"max_output_chars,omitempty" jsonschema:"Maximum combined stdout/stderr bytes retained. Default: 32768, Max: 131072. Head and tail are preserved"`
-	OutputView     string      `json:"output_view,omitempty" jsonschema:"Command output display: compact (default, folds repeated diagnostics) or raw"`
+	TailLines      int         `json:"tail_lines,omitempty" jsonschema:"Lines per stream (default 20, max 1000). On wait/status limits finished output"`
+	MaxOutputChars int         `json:"max_output_chars,omitempty" jsonschema:"Combined stdout/stderr bytes, head and tail (default 32768, max 131072)"`
+	OutputView     string      `json:"output_view,omitempty" jsonschema:"compact (default, folds repeats) or raw"`
 
 	tailExplicit bool // tail_lines was given; a finished job then shows only the tail
 }
@@ -503,11 +503,7 @@ func execSuspended(input ProcExecInput) (*mcp.CallToolResult, ProcExecOutput, er
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "procexec",
-		Description: `Execute a command as a new process. WARNING: runs arbitrary host commands.
-Waits up to yield_after_sec (default 15); if still running, returns a job_id and the process continues, so do other work meanwhile. Then operation=wait|status|tail|cancel|list with job_id (cancel kills the process tree).
-timeout_sec is the lifetime kill limit (default 600, max 7200), not the blocking time. background=true returns a job_id at once, logs output to files, no implicit limit (servers).
-suspended=true starts suspended (resume: prockill signal=cont).
-Repeated diagnostics are compacted; output_view=raw disables it; raw_output_id is retrievable via toolbox operation=output for 30 min.`,
+		Description: `Run a host command. After yield_after_sec the process continues with a job_id. Only timeout_sec limits its lifetime. Cancel kills the process tree. Retrieve raw_output_id via toolbox operation=output within 30 min.`,
 	}, Handle)
 }
 

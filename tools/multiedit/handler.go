@@ -17,18 +17,18 @@ import (
 type EditOp struct {
 	OldString  string      `json:"old_string" jsonschema:"Exact text to find"`
 	NewString  string      `json:"new_string" jsonschema:"Replacement text"`
-	ReplaceAll interface{} `json:"replace_all,omitempty" jsonschema:"Replace all occurrences instead of just the first: true or false. Default: false"`
+	ReplaceAll interface{} `json:"replace_all,omitempty" jsonschema:"Replace all matches (default false)"`
 }
 
 // MultiEditInput is the input for the multiedit tool.
 type MultiEditInput struct {
-	ExpectedHash string      `json:"expected_hash,omitempty" jsonschema:"Expected raw-file SHA-256; mismatch rejects the whole batch"`
-	IndentStyle  string      `json:"indent_style,omitempty" jsonschema:"tabs or spaces-N; default auto-detect, same as edit"`
-	Encoding     string      `json:"encoding,omitempty" jsonschema:"Charset override, e.g. EUC-KR or CP949; overrides .editorconfig, BOM takes priority"`
-	FilePath     string      `json:"file_path,omitempty" jsonschema:"File to edit. Relative paths use the configured workspace or MCP client root"`
+	ExpectedHash string      `json:"expected_hash,omitempty" jsonschema:"Reject on raw SHA-256 mismatch"`
+	IndentStyle  string      `json:"indent_style,omitempty" jsonschema:"tabs or spaces-N (default auto-detect)"`
+	Encoding     string      `json:"encoding,omitempty" jsonschema:"Charset override. Priority: BOM, encoding, .editorconfig"`
+	FilePath     string      `json:"file_path,omitempty" jsonschema:"File to edit"`
 	Path         string      `json:"path,omitempty" jsonschema:"Alias for file_path"`
-	Edits        []EditOp    `json:"edits" jsonschema:"Ordered list of replacements to apply sequentially"`
-	DryRun       interface{} `json:"dry_run,omitempty" jsonschema:"Preview changes without modifying the file: true or false. Default: false"`
+	Edits        []EditOp    `json:"edits" jsonschema:"Ordered replacements"`
+	DryRun       interface{} `json:"dry_run,omitempty" jsonschema:"Preview only (default false)"`
 }
 
 // MultiEditOutput is the output of the multiedit tool.
@@ -160,12 +160,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input MultiEditInput)
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "multiedit",
-		Description: `Applies multiple old_string -> new_string replacements to a single file in one call.
-Edits are applied sequentially in order; each edit sees the result of the previous one.
-Atomic: if any edit fails, the file is not modified at all.
-Encoding-aware: preserves original file encoding (UTF-8, EUC-KR, Shift-JIS, etc.).
-Line-ending aware: old_string matches whether the file uses CRLF or LF, and inserted newlines follow the region being edited (mixed-newline files stay intact).
-Use dry_run=true to preview all changes without modifying the file.`,
+		Description: `Apply ordered replacements to one file atomically. Each edit sees prior changes. Preserves encoding and local line endings.`,
 	}, Handle)
 }
 

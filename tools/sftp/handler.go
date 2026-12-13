@@ -15,7 +15,7 @@ import (
 )
 
 type SFTPInput struct {
-	RemoteRoot    string `json:"remote_root,omitempty" jsonschema:"Absolute remote directory or @name/subpath (directory_alias); inherited from connection_profile/connection_id"`
+	RemoteRoot    string `json:"remote_root,omitempty" jsonschema:"Absolute path or @name/subpath. Inherited from profile or connection"`
 	RemoteShell   string `json:"remote_shell,omitempty" jsonschema:"SSH default shell saved with remote_root for SSH reuse: posix, cmd, powershell"`
 	localRoot     string
 	localAliases  map[string]string
@@ -23,13 +23,13 @@ type SFTPInput struct {
 	session       *mcp.ServerSession
 	resolved      *ssh.SSHInput
 	// SSH connection parameters (same as ssh tool, minus Command/Disconnect/TimeoutSec)
-	Host         string      `json:"host,omitempty" jsonschema:"SSH server hostname or IP address (IPv4 or IPv6). Required unless connection_profile or connection_id is used"`
+	Host         string      `json:"host,omitempty" jsonschema:"Host or IP unless using connection_profile or connection_id"`
 	Port         interface{} `json:"port,omitempty" jsonschema:"SSH port number. Default: 22"`
-	User         string      `json:"user,omitempty" jsonschema:"SSH username. Required unless connection_profile or connection_id is used"`
+	User         string      `json:"user,omitempty" jsonschema:"Required unless using connection_profile or connection_id"`
 	Password     string      `json:"password,omitempty" jsonschema:"Password for authentication"`
 	KeyFile      string      `json:"key_file,omitempty" jsonschema:"Path to SSH private key file (e.g. ~/.ssh/id_rsa)"`
 	Passphrase   string      `json:"passphrase,omitempty" jsonschema:"Passphrase for encrypted private key"`
-	UseAgent     interface{} `json:"use_agent,omitempty" jsonschema:"Use SSH agent for authentication: true or false. Default: true if no other auth method specified"`
+	UseAgent     interface{} `json:"use_agent,omitempty" jsonschema:"SSH agent (default true without other authentication)"`
 	HostKeyCheck string      `json:"host_key_check,omitempty" jsonschema:"Host key verification: strict, tofu (default), none"`
 
 	// Proxy Jump
@@ -41,33 +41,33 @@ type SFTPInput struct {
 	JumpPassphrase string      `json:"jump_passphrase,omitempty" jsonschema:"Jump host key passphrase. Default: same as passphrase"`
 
 	// SFTP operation
-	Operation string `json:"operation" jsonschema:"SFTP operation: upload, download, upload_async, download_async, status, cancel, ls, stat, mkdir, rm, chmod, rename,required"`
+	Operation string `json:"operation" jsonschema:"upload, upload_many, download, upload_async, download_async, status, cancel, ls, stat, mkdir, rm, chmod, rename,required"`
 
 	// File paths
-	LocalPath  string `json:"local_path,omitempty" jsonschema:"Local file path for upload/download. Relative paths use workspace/MCP root"`
+	LocalPath  string `json:"local_path,omitempty" jsonschema:"Local file path for upload/download"`
 	RemotePath string `json:"remote_path,omitempty" jsonschema:"Remote path relative to remote_root, absolute, or @name/subpath (directory_alias)"`
 	// Aliases for compatibility
 	Local  string `json:"local,omitempty" jsonschema:"Alias for local_path"`
 	Remote string `json:"remote,omitempty" jsonschema:"Alias for remote_path"`
 
 	// Operation-specific
-	Recursive  interface{}  `json:"recursive,omitempty" jsonschema:"Recursive operation (mkdir: create parents, rm: remove directory tree): true or false. Default: false"`
+	Recursive  interface{}  `json:"recursive,omitempty" jsonschema:"Recursive operation (mkdir: create parents, rm: remove directory tree) (default false)"`
 	Mode       string       `json:"mode,omitempty" jsonschema:"File permission mode in octal (e.g. 0755). Used by chmod"`
 	NewPath    string       `json:"new_path,omitempty" jsonschema:"New remote path (for rename operation)"`
-	Overwrite  interface{}  `json:"overwrite,omitempty" jsonschema:"Overwrite existing file on upload/download: true or false. Default: false"`
+	Overwrite  interface{}  `json:"overwrite,omitempty" jsonschema:"Overwrite existing file on upload/download (default false)"`
 	TransferID string       `json:"transfer_id,omitempty" jsonschema:"Transfer ID for status/cancel operations (returned by upload_async/download_async)"`
 	Uploads    []UploadItem `json:"uploads,omitempty" jsonschema:"Files for upload_many (maximum 100)"`
 
 	ConnectionProfile string `json:"connection_profile,omitempty" jsonschema:"Named local connection; find names with profile_search. Replaces repeated host/user/key fields."`
 	ConnectionID      string `json:"connection_id,omitempty" jsonschema:"Opaque session-local connection handle returned by an earlier SSH/SFTP call"`
-	Quiet             bool   `json:"quiet,omitempty" jsonschema:"Suppress connection/session banners: true or false. Default: false"`
-	ResultOnly        bool   `json:"result_only,omitempty" jsonschema:"Return only the operation result without connection banners: true or false. Default: false"`
+	Quiet             bool   `json:"quiet,omitempty" jsonschema:"Suppress connection/session banners (default false)"`
+	ResultOnly        bool   `json:"result_only,omitempty" jsonschema:"Return only the operation result without connection banners (default false)"`
 }
 
 type UploadItem struct {
 	LocalPath  string `json:"local_path" jsonschema:"Local file path,required"`
 	RemotePath string `json:"remote_path" jsonschema:"Remote destination path,required"`
-	Overwrite  *bool  `json:"overwrite,omitempty" jsonschema:"Override the request-level overwrite setting: true or false"`
+	Overwrite  *bool  `json:"overwrite,omitempty" jsonschema:"Override request-level overwrite"`
 }
 
 type SFTPOutput struct {
@@ -288,15 +288,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input SFTPInput) (*mc
 func Register(server *mcp.Server) {
 	common.SafeAddYieldingTool(server, &mcp.Tool{
 		Name: "sftp",
-		Description: `Transfer files and manage remote filesystems over SSH (SFTP protocol).
-Reuses the calling MCP session's SSH pool and connection_id handles, shared with the ssh tool.
-remote_root from a profile/call/connection_id anchors relative remote paths and is shared with SSH. Generated paths inside local/remote roots display relatively.
-Operations: upload (local to remote), download (remote to local), ls, stat, mkdir, rm, chmod, rename.
-Batch upload: upload_many accepts up to 100 local_path/remote_path items over one SFTP session.
-Async operations: upload_async, download_async (returns transfer_id immediately), status (check progress), cancel.
-Status/cancel is limited to the originating MCP session. Status uses current aliases, falling back to exact remote paths.
-Max file transfer size: 2 GB. Use overwrite=true to replace existing files.
-Recursive delete is limited to 10,000 items for safety.`,
+		Description: `Transfer files and manage remote paths over SSH. Shares connection_id and remote_root with ssh in this session. upload_many accepts up to 100 pairs. Async transfers return transfer_id for status/cancel in this session. Max 2 GB per file, 10000 items per recursive delete.`,
 	}, Handle)
 }
 

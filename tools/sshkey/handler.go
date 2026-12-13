@@ -28,13 +28,13 @@ const (
 
 type Input struct {
 	Operation        string      `json:"operation,omitempty" jsonschema:"Operation: convert (default)"`
-	InputPath        string      `json:"input_path,omitempty" jsonschema:"Private key file to convert. Relative paths use workspace/MCP root"`
-	OutputPath       string      `json:"output_path,omitempty" jsonschema:"Destination private key file. Relative paths use workspace/MCP root"`
+	InputPath        string      `json:"input_path,omitempty" jsonschema:"Private key file to convert"`
+	OutputPath       string      `json:"output_path,omitempty" jsonschema:"Destination private key file"`
 	OutputFormat     string      `json:"output_format,omitempty" jsonschema:"Output format: ppk, pem, openssh, pkcs8"`
 	InputPassphrase  string      `json:"input_passphrase,omitempty" jsonschema:"Passphrase for an encrypted input key"`
 	OutputPassphrase string      `json:"output_passphrase,omitempty" jsonschema:"Passphrase for ppk or openssh output. Empty writes an unencrypted key"`
 	Comment          string      `json:"comment,omitempty" jsonschema:"Key comment. PPK comments cannot contain line breaks"`
-	Overwrite        interface{} `json:"overwrite,omitempty" jsonschema:"Overwrite an existing output file: true or false. Default: false"`
+	Overwrite        interface{} `json:"overwrite,omitempty" jsonschema:"Overwrite an existing output file (default false)"`
 }
 
 type Output struct {
@@ -283,11 +283,7 @@ func replaceFileWindowsSafe(source, destination string) error {
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "ssh_key",
-		Description: `Converts local SSH private-key files without exposing key material in tool output.
-Supported output formats: PuTTY PPK v3, traditional PEM, modern OpenSSH, and PKCS#8 PEM.
-Input format is auto-detected and may be PEM, PKCS#8, OpenSSH, or PPK. RSA, ECDSA, Ed25519, and DSA keys are supported where the target format permits them.
-PPK and OpenSSH outputs support output_passphrase. Legacy encrypted PEM is intentionally not generated.
-Writes with permission 0600, refuses overwrite by default, and uses safe replacement when overwrite=true.`,
+		Description: `Convert local private key files. Auto-detects PEM, PKCS#8, OpenSSH or PPK. Writes mode 0600 without printing key material. Encrypted output requires PPK or OpenSSH.`,
 	}, Handle)
 }
 

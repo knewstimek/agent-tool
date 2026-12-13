@@ -13,14 +13,14 @@ import (
 )
 
 type RenameInput struct {
-	OldPath string `json:"old_path,omitempty" jsonschema:"Existing path. Relative paths use workspace/MCP root"`
-	NewPath string `json:"new_path,omitempty" jsonschema:"New path. Relative paths use workspace/MCP root"`
+	OldPath string `json:"old_path,omitempty" jsonschema:"Existing path"`
+	NewPath string `json:"new_path,omitempty" jsonschema:"New path"`
 	// Aliases for compatibility with agents that use different conventions
 	Source      string      `json:"source,omitempty" jsonschema:"Alias for old_path"`
 	Destination string      `json:"destination,omitempty" jsonschema:"Alias for new_path"`
 	From        string      `json:"from,omitempty" jsonschema:"Alias for old_path"`
 	To          string      `json:"to,omitempty" jsonschema:"Alias for new_path"`
-	DryRun      interface{} `json:"dry_run,omitempty" jsonschema:"Preview rename without actually moving the file: true or false. Default: false"`
+	DryRun      interface{} `json:"dry_run,omitempty" jsonschema:"Preview only (default false)"`
 }
 
 type RenameOutput struct {
@@ -136,7 +136,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input RenameInput) (*
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name:        "rename",
-		Description: "Renames or moves a file/directory. Atomic operation via os.Rename. Use dry_run=true to preview.",
+		Description: "Rename or move a file or directory.",
 	}, Handle)
 }
 

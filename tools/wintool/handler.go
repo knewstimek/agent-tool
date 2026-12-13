@@ -14,7 +14,7 @@ import (
 
 // WintoolInput defines the parameters for the wintool MCP tool.
 type WintoolInput struct {
-	Operation string `json:"operation" jsonschema:"Operation: list, tree, find, inspect, screenshot, gettext, settext, click, type, send, show, move, close, focus,required"`
+	Operation string `json:"operation" jsonschema:"list, tree, find, inspect, screenshot, clipboard, gettext, settext, click, type, send, show, move, close, focus,required"`
 
 	// Target window (hex string, e.g. "0x1A2B3C")
 	HWND string `json:"hwnd,omitempty" jsonschema:"Window handle in hex (e.g. '0x1A2B3C'). Required for most operations except list/find"`
@@ -36,7 +36,7 @@ type WintoolInput struct {
 	Msg    uint32      `json:"msg,omitempty" jsonschema:"Window message ID (e.g. 16 for WM_CLOSE, 274 for WM_SYSCOMMAND). For send"`
 	WParam uint64      `json:"wparam,omitempty" jsonschema:"WPARAM value for send operation"`
 	LParam int64       `json:"lparam,omitempty" jsonschema:"LPARAM value for send operation"`
-	Post   interface{} `json:"post,omitempty" jsonschema:"Use PostMessage instead of SendMessage (async): true or false. Default: false"`
+	Post   interface{} `json:"post,omitempty" jsonschema:"Use PostMessage instead of SendMessage (async) (default false)"`
 
 	// show
 	ShowCmd string `json:"show_cmd,omitempty" jsonschema:"Show command: show, hide, minimize, maximize, restore. For show"`
@@ -124,7 +124,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input WintoolInput) (
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name:        "wintool",
-		Description: `Windows-only GUI automation: find/inspect windows, screenshots, clipboard images, text, mouse/keyboard input, messages, visibility, geometry, close, and focus. clipboard saves the current image as PNG; screenshot returns base64 PNG unless save_path is set.`,
+		Description: `Automate Windows GUI operations. clipboard saves an image as PNG. screenshot returns base64 PNG unless save_path is set.`,
 	}, Handle)
 }
 

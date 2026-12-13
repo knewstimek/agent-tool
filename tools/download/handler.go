@@ -25,14 +25,14 @@ const (
 
 type DownloadInput struct {
 	URL        string            `json:"url" jsonschema:"URL of the file to download,required"`
-	OutputPath string            `json:"output_path" jsonschema:"Local output path. Relative paths use workspace/MCP root,required"`
+	OutputPath string            `json:"output_path" jsonschema:"Local output path,required"`
 	Headers    map[string]string `json:"headers,omitempty" jsonschema:"Custom HTTP headers (e.g. User-Agent, Referer, Authorization)"`
-	Overwrite  interface{}       `json:"overwrite,omitempty" jsonschema:"Overwrite existing file: true or false. Default: false"`
+	Overwrite  interface{}       `json:"overwrite,omitempty" jsonschema:"Overwrite existing file (default false)"`
 	TimeoutSec interface{}       `json:"timeout_sec,omitempty" jsonschema:"Request timeout in seconds. Default: 60, Max: 600"`
 	MaxSizeMB  interface{}       `json:"max_size_mb,omitempty" jsonschema:"Maximum download size in MB. Default: 100, Max: 2048"`
 	ProxyURL   string            `json:"proxy_url,omitempty" jsonschema:"HTTP or SOCKS5 proxy URL (e.g. http://proxy:8080, socks5://proxy:1080)"`
-	NoDoH      interface{}       `json:"no_doh,omitempty" jsonschema:"Disable DNS over HTTPS: true or false. Default: false (DoH enabled)"`
-	NoECH      interface{}       `json:"no_ech,omitempty" jsonschema:"Disable Encrypted Client Hello: true or false. Default: false (ECH enabled)"`
+	NoDoH      interface{}       `json:"no_doh,omitempty" jsonschema:"Disable DNS over HTTPS (default false)"`
+	NoECH      interface{}       `json:"no_ech,omitempty" jsonschema:"Disable Encrypted Client Hello (default false)"`
 }
 
 type DownloadOutput struct {
@@ -215,11 +215,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input DownloadInput) 
 func Register(server *mcp.Server) {
 	common.SafeAddYieldingTool(server, &mcp.Tool{
 		Name: "download",
-		Description: `Download a file from a URL and save it to disk.
-Supports binary and text files. For an API call or a page body inline, use httpreq.
-ECH and DNS over HTTPS are on by default (no_ech / no_doh turn them off).
-Supports HTTP and SOCKS5 proxies. SSRF protection blocks private/internal IPs.
-Max download size: 100 MB (adjustable via max_size_mb, hard limit 2 GB).`,
+		Description: `Download a URL to disk. Private addresses are blocked by default. Use httpreq for inline responses.`,
 	}, Handle)
 }
 

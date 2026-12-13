@@ -40,7 +40,7 @@ type SSHInput struct {
 	Password         string      `json:"password,omitempty" jsonschema:"Password for authentication"`
 	KeyFile          string      `json:"key_file,omitempty" jsonschema:"Path to SSH private key file (e.g. ~/.ssh/id_rsa)"`
 	Passphrase       string      `json:"passphrase,omitempty" jsonschema:"Passphrase for encrypted private key"`
-	UseAgent         interface{} `json:"use_agent,omitempty" jsonschema:"Use SSH agent for authentication: true or false. Default: true if no other auth method specified"`
+	UseAgent         interface{} `json:"use_agent,omitempty" jsonschema:"SSH agent (default true without other authentication)"`
 	Command          string      `json:"command,omitempty" jsonschema:"Command to execute on the remote server"`
 	PowerShellScript string      `json:"powershell_script,omitempty" jsonschema:"Windows PowerShell script text (UTF-8, max 4 MiB), mutually exclusive with command. Uploaded through SSH stdin and deleted after execution; avoids Windows command-line length limits"`
 	Operation        string      `json:"operation,omitempty" jsonschema:"Operation: execute (default), start, status, wait, tail, cancel"`
@@ -48,7 +48,7 @@ type SSHInput struct {
 	JobID            string      `json:"job_id,omitempty" jsonschema:"Background SSH job ID for status, wait, tail, or cancel"`
 	WaitSec          int         `json:"wait_sec,omitempty" jsonschema:"For operation=wait: seconds to block (default 30, max 300)"`
 	TailLines        int         `json:"tail_lines,omitempty" jsonschema:"Lines returned by operation=tail. Default: 50, Max: 1000"`
-	Disconnect       interface{} `json:"disconnect,omitempty" jsonschema:"Close this MCP session's pooled SSH connection for the target (no command needed): true or false. Default: false"`
+	Disconnect       interface{} `json:"disconnect,omitempty" jsonschema:"Close this MCP session's pooled SSH connection for the target (no command needed) (default false)"`
 	HostKeyCheck     string      `json:"host_key_check,omitempty" jsonschema:"Host key verification: strict (requires known_hosts), tofu (trust on first use, default), none (insecure)"`
 	TimeoutSec       interface{} `json:"timeout_sec,omitempty" jsonschema:"Command execution timeout in seconds. Default: 30, Max: 300"`
 	MaxOutputChars   int         `json:"max_output_chars,omitempty" jsonschema:"Maximum combined stdout/stderr bytes retained. Default: 32768, Max: 131072. Head and tail are preserved"`
@@ -66,9 +66,9 @@ type SSHInput struct {
 
 	ConnectionProfile string      `json:"connection_profile,omitempty" jsonschema:"Named local connection; find names with profile_search. Replaces repeated host/user/key fields."`
 	ConnectionID      string      `json:"connection_id,omitempty" jsonschema:"Opaque session-local connection handle returned by an earlier SSH/SFTP call"`
-	Quiet             bool        `json:"quiet,omitempty" jsonschema:"Suppress connection/session banners: true or false. Default: false"`
-	EchoCommand       interface{} `json:"echo_command,omitempty" jsonschema:"Echo the original remote command in normal output: true or false. Default: false"`
-	ResultOnly        bool        `json:"result_only,omitempty" jsonschema:"Return only compact stdout, stderr, and exit_code JSON: true or false. Default: false"`
+	Quiet             bool        `json:"quiet,omitempty" jsonschema:"Suppress connection/session banners (default false)"`
+	EchoCommand       interface{} `json:"echo_command,omitempty" jsonschema:"Echo the original remote command in normal output (default false)"`
+	ResultOnly        bool        `json:"result_only,omitempty" jsonschema:"Return only compact stdout, stderr, and exit_code JSON (default false)"`
 
 	TrustedProfile       bool   `json:"-"`
 	ResolvedConnectionID string `json:"-"`
@@ -337,7 +337,7 @@ func textOf(r *mcp.CallToolResult) string {
 func Register(server *mcp.Server) {
 	common.SafeAddYieldingTool(server, &mcp.Tool{
 		Name:        "ssh",
-		Description: `Execute SSH commands with password, key, agent, IPv6, and ProxyJump support. Prefer a local connection_profile or reuse connection_id; matching sessions pool for 30 minutes. remote_root persists with that ID for SSH/SFTP; commands start there. Windows CMD+remote_root requires PowerShell. Command echo defaults off; stdout/stderr stay unchanged. Output is bounded. For long-running commands use start/background, then wait/status/tail/cancel with job_id. On Windows use powershell_script to upload, execute, and clean up a temporary script via SSH stdin. Long standalone EncodedCommand invocations are staged automatically.`,
+		Description: `Execute remote commands. Prefer connection_profile or reuse connection_id. remote_root persists with that ID for SSH/SFTP. Windows CMD with remote_root requires PowerShell. For long commands use start, then wait/status/tail/cancel with job_id.`,
 	}, Handle)
 }
 

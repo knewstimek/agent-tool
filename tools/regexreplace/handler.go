@@ -22,14 +22,14 @@ import (
 var errMaxFiles = errors.New("max files reached")
 
 type RegexReplaceInput struct {
-	Encoding    string      `json:"encoding,omitempty" jsonschema:"Source charset override; overrides .editorconfig, BOM takes priority"`
+	Encoding    string      `json:"encoding,omitempty" jsonschema:"Charset override. Priority: BOM, encoding, .editorconfig"`
 	Pattern     string      `json:"pattern" jsonschema:"Regular expression pattern to search for"`
-	Replacement string      `json:"replacement" jsonschema:"Replacement string. Supports $1, $2 capture groups"`
+	Replacement string      `json:"replacement" jsonschema:"Supports $1, $2 and ${name}"`
 	Path        string      `json:"path,omitempty" jsonschema:"Absolute or workspace-relative file or directory to process"`
 	FilePath    string      `json:"file_path,omitempty" jsonschema:"Alias for path"`
 	Glob        string      `json:"glob,omitempty" jsonschema:"Glob pattern to filter files when path is a directory (e.g. *.go). Only used when path is a directory"`
-	IgnoreCase  interface{} `json:"ignore_case,omitempty" jsonschema:"Case insensitive search: true or false. Default: false"`
-	DryRun      interface{} `json:"dry_run,omitempty" jsonschema:"Preview changes without modifying files: true or false. Default: false"`
+	IgnoreCase  interface{} `json:"ignore_case,omitempty" jsonschema:"Case insensitive search (default false)"`
+	DryRun      interface{} `json:"dry_run,omitempty" jsonschema:"Preview only (default false)"`
 	MaxFiles    interface{} `json:"max_files,omitempty" jsonschema:"Maximum matching files to change or preview in directory mode; reaching it is reported. Default: 100"`
 }
 
@@ -460,16 +460,7 @@ func processDir(dir, globPattern string, re *regexp.Regexp, replacement string, 
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "regexreplace",
-		Description: `Performs regex find-and-replace across files.
-Encoding-aware: preserves original file encoding.
-encoding overrides source charset hints; existing BOMs take priority.
-Replacement newlines follow the newline style of the region each match sits in, so mixed CRLF/LF files stay intact.
-Exception: converting line endings on purpose (pattern "\r\n" -> "\n", or a replacement containing \r) writes the replacement verbatim.
-The pattern is matched against decoded text WITHOUT newline normalization: use \r?\n for a line break and \r?$ with (?m) for end-of-line, or a CRLF file will not match.
-Supports single file or recursive directory mode with glob filtering.
-Directory work is per-file: reports partial failures, scan counts and limit_reached. Successful changes remain when another file fails; retry only failed files.
-Supports capture group replacement ($1, $2, ${name}).
-Skips binary files. Use dry_run=true to preview changes.`,
+		Description: `Regex replace in files or directories. Matches decoded text without newline normalization. Use \r?\n and (?m)\r?$ for CRLF. Preserves encoding and local newlines except explicit newline conversions. Skips binaries. Preview with dry_run. Successful edits persist on partial failure, retry only failed files.`,
 	}, Handle)
 }
 
