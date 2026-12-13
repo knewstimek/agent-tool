@@ -57,7 +57,7 @@ func annotationLoadWarning(err error) string {
 	return "WARNING: user annotations unavailable: " + strconv.Quote(string(message)) + "; analysis continues without user notes."
 }
 
-func disassemblyLineVA(line string) string {
+func disassemblyLineVA(line string, base uint64) string {
 	addr, _, ok := strings.Cut(line, ":")
 	if !ok || !strings.HasPrefix(addr, "0x") {
 		return ""
@@ -66,17 +66,30 @@ func disassemblyLineVA(line string) string {
 	if err != nil {
 		return ""
 	}
-	return fmt.Sprintf("%016x", va)
+	return fmt.Sprintf("%016x", base+va)
 }
 
 func renderDisassemblyAnnotations(ctx context.Context, input AnalyzeInput, text string) (string, error) {
-	lines := strings.Split(text, "\n")
-	addresses := make([]string, 0, len(lines))
+	return renderDisassemblyBlocks(ctx, input, []disassemblyBlock{{text: text}})
+}
+
+type disassemblyBlock struct {
+	text string
+	base uint64 // RVA listings still use absolute VAs for annotation lookup.
+}
+
+func renderDisassemblyBlocks(ctx context.Context, input AnalyzeInput, blocks []disassemblyBlock) (string, error) {
+	var lines, keys, addresses []string
 	seen := map[string]bool{}
-	for _, line := range lines {
-		if va := disassemblyLineVA(line); va != "" && !seen[va] {
-			seen[va] = true
-			addresses = append(addresses, va)
+	for _, block := range blocks {
+		for line := range strings.SplitSeq(block.text, "\n") {
+			va := disassemblyLineVA(line, block.base)
+			lines = append(lines, line)
+			keys = append(keys, va)
+			if va != "" && !seen[va] {
+				seen[va] = true
+				addresses = append(addresses, va)
+			}
 		}
 	}
 	notes, notice, err := loadAnnotationAddresses(ctx, input, addresses)
@@ -87,7 +100,7 @@ func renderDisassemblyAnnotations(ctx context.Context, input AnalyzeInput, text 
 		notes, notice = nil, annotationLoadWarning(err)
 	}
 	if len(notes) == 0 && notice == "" {
-		return pageOutput(text, input.ResultOffset, input.MaxOutputChars, "disassemble"), nil
+		return pageOutput(strings.Join(lines, "\n"), input.ResultOffset, input.MaxOutputChars, "disassemble"), nil
 	}
 	var sb strings.Builder
 	if notice != "" {
@@ -98,7 +111,7 @@ func renderDisassemblyAnnotations(ctx context.Context, input AnalyzeInput, text 
 			sb.WriteByte('\n')
 		}
 		sb.WriteString(line)
-		for _, a := range notes[disassemblyLineVA(line)] {
+		for _, a := range notes[keys[i]] {
 			if a.Kind == "instruction" || a.Kind == "function" {
 				sb.WriteString("  ; " + annotationText(a))
 			}

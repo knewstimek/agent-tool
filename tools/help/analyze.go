@@ -131,10 +131,25 @@ Print struct/class/union/enum definitions by name from the PDB or DWARF.
     max_output_chars / result_offset: output cap and continuation
 
 ## disassemble
-Disassemble x86 (16/32/64-bit) or ARM (32/64-bit) code at a virtual address or file offset.
+Disassemble x86 or ARM at a VA or file offset. Use ranges for filtered x86 listings with preceding context.
   analyze(operation="disassemble", file_path="/path/to/app.exe", va="0x140001000")
   analyze(operation="disassemble", file_path="/path/to/arm_binary",
           offset=0, count=50, mode=64, arch="arm")
+
+  analyze(operation="disassemble", file_path="sample.exe", ranges=[
+          {"rva":"0x1000","length":256,"include":"^call ","before":2},
+          {"offset":768,"length":64,"exclude":"^int3$"}])
+
+  ranges (x86 only): 1-16 entries, 1 MiB total. Give a byte length and one
+  start per entry: offset (integer), PE va or PE rva (hex, one file-backed
+  section). rva prints relative addresses. Set mode for raw offsets. Only
+  offset accepts base_addr. Omit top-level va/offset and stop_at_ret.
+  Each range starts decoding at its first byte and can span functions.
+  include/exclude: case-insensitive regex on Intel text (up to 256 bytes
+  each), before: 0-8 preceding lines. Exclude also hides context lines.
+  count caps rows per range including context. At the cap, restart at the
+  next match with the remaining length. For whole-image operand filters
+  and function counts see instruction_search.
 
   Prefer va: the file offset, base address and mode come from the headers, and
   decoding stops at the function's end when .pdata gives it, so it never runs
@@ -248,7 +263,7 @@ Find x86/x64 instructions by mnemonic, register, immediate or memory displacemen
   analyze(operation="instruction_search", file_path="/path/to/module.dll",
           immediate="0x327", call_target="DeviceApi")   # calls receiving 0x327
   analyze(operation="instruction_search", file_path="/path/to/module.dll",
-          displacement="0x410")                         # who reads/writes [reg+0x410]
+          displacement="0x10,0x20", group_by_function=true)  # functions using either field
   analyze(operation="instruction_search", file_path="/path/to/module.dll",
           register="RSP", displacement="0xf8")          # stack bases only when named
 
@@ -276,7 +291,7 @@ Find x86/x64 instructions by mnemonic, register, immediate or memory displacemen
     register: explicit GPR operand such as R9D, EAX or RCX; with displacement it
               matches the base/index of that memory operand
     immediate: hex or decimal value such as 0x327 or 807
-    displacement: memory displacement such as 0x410, matching [reg+0x410]
+    displacement: up to 16 comma-separated offsets. Any one matches [reg+offset]
                   (stack-pointer and RIP-relative bases excluded unless named)
     call_target: case-insensitive target symbol/address substring; needs
                  immediate, and defaults findings to call

@@ -31,7 +31,7 @@ func fileOnlyAnalyzeShape() operationShape {
 var compactOperationShapes = map[string]map[string]operationShape{
 	"analyze": {
 		"disassemble": {
-			fields:   []string{"operation", "file_path", "offset", "va", "count", "stop_at_ret", "show_bytes", "mode", "base_addr", "arch", "annotations_path", "max_output_chars", "result_offset"},
+			fields:   []string{"operation", "file_path", "offset", "va", "ranges", "count", "stop_at_ret", "show_bytes", "mode", "base_addr", "arch", "annotations_path", "max_output_chars", "result_offset"},
 			required: []string{"operation", "file_path"},
 		},
 		"instruction_search": {

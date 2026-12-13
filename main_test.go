@@ -63,6 +63,27 @@ func connectTestServer(t *testing.T, server *mcp.Server) *mcp.ClientSession {
 	return peer
 }
 
+func TestDisassembleRangesMCP(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sample.bin")
+	if err := os.WriteFile(path, []byte{0x90, 0xe8, 0, 0, 0, 0, 0xcc}, 0600); err != nil {
+		t.Fatal(err)
+	}
+	peer := fullSession(t)
+	result, err := peer.CallTool(t.Context(), &mcp.CallToolParams{Name: "analyze", Arguments: map[string]any{
+		"operation": "disassemble", "file_path": path, "ranges": []map[string]any{
+			{"offset": 0, "length": 7, "include": "^call ", "before": 1},
+			{"offset": 6, "length": 1, "exclude": "int3"},
+		},
+	}})
+	if err != nil || result.IsError {
+		t.Fatalf("disassemble ranges: %v %v", result, err)
+	}
+	text := result.Content[0].(*mcp.TextContent).Text
+	if !strings.Contains(text, "0x0:  nop\n0x1:  call") || strings.Contains(text, "int3") || !strings.Contains(text, "0 rows") {
+		t.Fatalf("unexpected range output: %s", text)
+	}
+}
+
 func TestProfileSearchThroughCoreLiteToolbox(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "connections.json")

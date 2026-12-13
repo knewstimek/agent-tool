@@ -34,6 +34,9 @@ func opDisassemble(input AnalyzeInput) (string, error) {
 }
 
 func opDisassembleContext(ctx context.Context, input AnalyzeInput) (string, error) {
+	if input.Ranges != nil {
+		return disassembleRanges(ctx, input)
+	}
 	// VA-to-offset: try PE, then ELF, then Mach-O for VA resolution.
 	// Also auto-detects arch/mode and provides symbol map for annotations.
 	var funcEndFileOff int64 = -1   // function boundary from .pdata or heuristic
@@ -220,6 +223,7 @@ func DisasmBytes(data []byte, baseAddr uint64, arch string, mode int, count int,
 // process memory (memtool disasm), whose resume parameter is address=, with
 // no file offset or stop_at_ret.
 type disasmOpts struct {
+	listing   *rangeListing
 	symbols   map[uint64]string
 	stopAtRet bool
 	showBytes bool
@@ -330,9 +334,24 @@ func disasmX86Run(data []byte, baseAddr uint64, offset, count, mode int, opts di
 		pos += inst.Len
 	}
 
+	emit := func(addr uint64, raw []byte, text string) {
+		if opts.listing != nil {
+			opts.listing.add(&sb, addr, raw, text, opts.showBytes)
+			return
+		}
+		disasmLine(&sb, addr, raw, text, opts.showBytes && raw != nil)
+	}
 	for decoded < count && pos < len(data) {
+		if opts.listing != nil && opts.listing.truncated {
+			break
+		}
+		if opts.listing != nil && decoded%1024 == 0 {
+			if err := opts.listing.ctx.Err(); err != nil {
+				return "", false, err
+			}
+		}
 		if tb, ok := tables[pos]; ok {
-			disasmLine(&sb, winVA+uint64(pos), nil, tb.text, false)
+			emit(winVA+uint64(pos), nil, tb.text)
 			pos += tb.size
 			decoded++
 			continue
@@ -341,7 +360,7 @@ func disasmX86Run(data []byte, baseAddr uint64, offset, count, mode int, opts di
 		addr := winVA + uint64(pos)
 		if err != nil {
 			// Failed to decode -- emit raw byte and skip
-			disasmLine(&sb, addr, data[pos:pos+1], fmt.Sprintf("db 0x%02x", data[pos]), opts.showBytes)
+			emit(addr, data[pos:pos+1], fmt.Sprintf("db 0x%02x", data[pos]))
 			pos++
 			decoded++
 			continue
@@ -356,7 +375,7 @@ func disasmX86Run(data []byte, baseAddr uint64, offset, count, mode int, opts di
 		if annotation := resolveSymbol(inst, addr, opts.symbols, mode); annotation != "" {
 			asmStr += "  ; " + annotation
 		}
-		disasmLine(&sb, addr, instBytes, asmStr, opts.showBytes)
+		emit(addr, instBytes, asmStr)
 		noteSwitch(inst)
 
 		pos += inst.Len
@@ -372,6 +391,9 @@ func disasmX86Run(data []byte, baseAddr uint64, offset, count, mode int, opts di
 		}
 	}
 
+	if opts.listing != nil {
+		return sb.String(), !stoppedAtRet && pos >= len(data), nil
+	}
 	suffix := fmt.Sprintf("\n(%d instructions from offset 0x%x, arch=x86, mode=%d", decoded, offset+opts.skip, mode)
 	if opts.memory {
 		suffix = fmt.Sprintf("\n(%d instructions, arch=x86, mode=%d", decoded, mode)

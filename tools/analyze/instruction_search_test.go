@@ -439,6 +439,28 @@ func TestInstructionSearchLoopValueIsPossible(t *testing.T) {
 	}
 }
 
+func TestInstructionSearchDisplacementList(t *testing.T) {
+	spec, err := parseInstructionSearchSpec(AnalyzeInput{Mnemonic: "mov", Displacement: "16, -0x8, 0x20"})
+	if err != nil || !strings.Contains(formatInstructionFilter(spec), "displacement=0x10,-0x8,0x20") {
+		t.Fatalf("filter %s, error %v", formatInstructionFilter(spec), err)
+	}
+	code := []byte{
+		0x8b, 0x41, 0x10, 0x8b, 0x41, 0xf8, 0x8b, 0x41, 0x20,
+		0x8b, 0x41, 0x21, 0x8b, 0x44, 0x24, 0x20, 0x01, 0x41, 0x10, 0xc3,
+	}
+	bin := testSearchBinary(code, funcRange{begin: 0x1000, end: 0x1000 + uint32(len(code))})
+	reach, inter, _, _ := analyzeInstructionFlows(bin, spec, false, 20)
+	hits, total := exhaustiveInstructionMatches(bin, spec, reach, inter, 20)
+	if total != 3 || hits[0].rva != 0x1000 || hits[1].rva != 0x1003 || hits[2].rva != 0x1006 {
+		t.Fatalf("hits %+v total %d", hits, total)
+	}
+	for _, s := range []string{"1,", "1,no", strings.Repeat("1,", 16) + "1"} {
+		if _, err := parseInstructionSearchSpec(AnalyzeInput{Displacement: s}); err == nil {
+			t.Errorf("accepted %q", s)
+		}
+	}
+}
+
 func TestInstructionSearchDisplacement(t *testing.T) {
 	code := []byte{
 		0x8B, 0x81, 0x10, 0x04, 0x00, 0x00, // mov eax, [rcx+0x410]
@@ -446,7 +468,7 @@ func TestInstructionSearchDisplacement(t *testing.T) {
 		0xC3,
 	}
 	bin := testSearchBinary(code, funcRange{begin: 0x1000, end: 0x100E})
-	spec := instructionSearchSpec{displacement: 0x410, hasDisp: true}
+	spec := instructionSearchSpec{displacements: []int64{0x410}}
 	reach, inter, _, _ := analyzeInstructionFlows(bin, spec, false, 20)
 	hits, total := exhaustiveInstructionMatches(bin, spec, reach, inter, 20)
 	if total != 1 || hits[0].rva != 0x1000 || hits[0].confidence != "confirmed" {

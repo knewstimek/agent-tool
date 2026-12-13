@@ -18,10 +18,10 @@ func TestInstructionMatchesRegisterInMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rsp := instructionSearchSpec{hasRegister: true, regFamily: 4, regWidth: 64, hasDisp: true, displacement: 0xf8}
-	rcx := instructionSearchSpec{hasRegister: true, regFamily: 1, regWidth: 64, hasDisp: true, displacement: 0xf8}
-	rax := instructionSearchSpec{hasRegister: true, regFamily: 0, regWidth: 64, hasDisp: true, displacement: 0xf8}
-	dispOnly := instructionSearchSpec{hasDisp: true, displacement: 0xf8}
+	rsp := instructionSearchSpec{hasRegister: true, regFamily: 4, regWidth: 64, displacements: []int64{0xf8}}
+	rcx := instructionSearchSpec{hasRegister: true, regFamily: 1, regWidth: 64, displacements: []int64{0xf8}}
+	rax := instructionSearchSpec{hasRegister: true, regFamily: 0, regWidth: 64, displacements: []int64{0xf8}}
+	dispOnly := instructionSearchSpec{displacements: []int64{0xf8}}
 	regOnlyRSP := instructionSearchSpec{hasRegister: true, regFamily: 4, regWidth: 64}
 	cases := []struct {
 		name string

@@ -13,6 +13,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math/bits"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,16 +30,15 @@ const (
 )
 
 type instructionSearchSpec struct {
-	mnemonic     string
-	regFamily    int
-	regWidth     int
-	hasRegister  bool
-	immediate    uint64
-	hasImmediate bool
-	displacement int64
-	hasDisp      bool
-	callTarget   string
-	findings     string
+	mnemonic      string
+	regFamily     int
+	regWidth      int
+	hasRegister   bool
+	immediate     uint64
+	hasImmediate  bool
+	displacements []int64
+	callTarget    string
+	findings      string
 	// rvaOnly skips formatting each match: a caller that only groups
 	// matches by function (xref field over a one-byte displacement) can get
 	// hundreds of thousands of them.
@@ -137,13 +137,18 @@ func parseInstructionSearchSpec(input AnalyzeInput) (instructionSearchSpec, erro
 		spec.immediate, spec.hasImmediate = value, true
 	}
 	if strings.TrimSpace(input.Displacement) != "" {
-		value, err := parseInstructionImmediate(input.Displacement)
-		if err != nil {
-			return spec, fmt.Errorf("invalid displacement %q", input.Displacement)
+		for part := range strings.SplitSeq(input.Displacement, ",") {
+			if len(spec.displacements) == 16 {
+				return spec, fmt.Errorf("instruction_search accepts up to 16 displacements")
+			}
+			value, err := parseInstructionImmediate(part)
+			if err != nil {
+				return spec, fmt.Errorf("invalid displacement %q", part)
+			}
+			spec.displacements = append(spec.displacements, int64(value))
 		}
-		spec.displacement, spec.hasDisp = int64(value), true
 	}
-	if spec.mnemonic == "" && !spec.hasRegister && !spec.hasImmediate && !spec.hasDisp {
+	if spec.mnemonic == "" && !spec.hasRegister && !spec.hasImmediate && len(spec.displacements) == 0 {
 		return spec, fmt.Errorf("instruction_search requires at least one of mnemonic, register, immediate, or displacement")
 	}
 	if input.TraceValues != nil && *input.TraceValues && !spec.hasImmediate {
@@ -199,8 +204,12 @@ func formatInstructionFilter(spec instructionSearchSpec) string {
 	if spec.hasImmediate {
 		parts = append(parts, fmt.Sprintf("immediate=0x%x", spec.immediate))
 	}
-	if spec.hasDisp {
-		parts = append(parts, fmt.Sprintf("displacement=%#x", spec.displacement))
+	if len(spec.displacements) > 0 {
+		var values []string
+		for _, d := range spec.displacements {
+			values = append(values, fmt.Sprintf("%#x", d))
+		}
+		parts = append(parts, "displacement="+strings.Join(values, ","))
 	}
 	if spec.callTarget != "" {
 		parts = append(parts, "call_target="+spec.callTarget)
@@ -363,7 +372,7 @@ func instructionMatches(inst x86asm.Inst, spec instructionSearchSpec) bool {
 	// [reg+disp] operand: register=RSP displacement=0xf8 asks for [rsp+0xf8],
 	// which has no register operand at all.
 	regInMem := false
-	if spec.hasDisp {
+	if len(spec.displacements) > 0 {
 		// [base+index*scale+disp] through a register. Stack-pointer bases are
 		// locals and arguments, RIP-relative operands a distance to data:
 		// neither is a structure offset -- unless the caller named that
@@ -371,7 +380,7 @@ func instructionMatches(inst x86asm.Inst, spec instructionSearchSpec) bool {
 		matched := false
 		for _, arg := range inst.Args {
 			m, ok := arg.(x86asm.Mem)
-			if !ok || memDisp(m) != spec.displacement || (m.Base == 0 && m.Index == 0) {
+			if !ok || !slices.Contains(spec.displacements, memDisp(m)) || (m.Base == 0 && m.Index == 0) {
 				continue
 			}
 			named := spec.hasRegister && (isReg(m.Base) || isReg(m.Index))
