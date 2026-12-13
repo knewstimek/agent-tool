@@ -38,8 +38,6 @@ Prefer agent-tool's native analysis operations for one-off binary analysis.
 Before writing a separate script or using an external disassembler, check
 the relevant operation's help if coverage is unclear. Use JSON output and
 saved results when they simplify filtering, aggregation or follow-up analysis.
-Choose external tools when they offer needed detail, fit an existing workflow,
-reduce time or output size, or are required by the deliverable.
 
 - For known x86 spans, use one `disassemble ranges` call with per-range
   `include`, `exclude` and `before`. Use `show_bytes` for exact encodings.
