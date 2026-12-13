@@ -19,7 +19,7 @@ type peVAMapper struct {
 
 // toVA converts a file offset to a VA string. Returns "" if unmappable.
 func (m *peVAMapper) toVA(fileOff int) string {
-	if m == nil {
+	if m == nil || fileOff < 0 || uint64(fileOff) > 0xffffffff {
 		return ""
 	}
 	rva, ok := fileOffsetToRVA(m.file, uint32(fileOff))
@@ -126,6 +126,9 @@ func opStrings(input AnalyzeInput) (string, error) {
 		out.Write(p[start:end])
 		return end == len(p)
 	}
+	if input.view != nil {
+		input.view.native = true
+	}
 	found := 0
 	more := false
 	for i := 0; i < len(data); {
@@ -154,6 +157,21 @@ func opStrings(input AnalyzeInput) (string, error) {
 			more = true
 			break
 		}
+		if v := input.view; v != nil {
+			if len(raw) > maxViewBytes {
+				return "", fmt.Errorf("string is too large for JSON; narrow pattern or use text output")
+			}
+			rec := resultRow{"offset": start}
+			if va, err := parseHexAddr(mapper.toVA(start)); err == nil {
+				v.address(rec, "", va)
+			}
+			v.addText(rec, "value", string(raw))
+			if v.err != nil {
+				return "", v.err
+			}
+			found++
+			continue
+		}
 		prefix := fmt.Sprintf("0x%06x", start)
 		if va := mapper.toVA(start); va != "" {
 			prefix += " (" + va + ")"
@@ -162,6 +180,10 @@ func opStrings(input AnalyzeInput) (string, error) {
 			return out.String() + fmt.Sprintf("\n... [continue with result_offset=%d]\n", input.ResultOffset+limit), nil
 		}
 		found++
+	}
+	if input.view != nil {
+		input.view.partial = more
+		return "", nil
 	}
 	summary := fmt.Sprintf("\n(%d strings found, min_length=%d, encoding=%s)", found, minLen, enc)
 	if more {

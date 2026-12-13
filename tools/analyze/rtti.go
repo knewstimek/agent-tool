@@ -55,11 +55,7 @@ func opRTTIDump(input AnalyzeInput) (string, error) {
 	}
 
 	cache := make(secCache)
-	return dumpRTTI(f, imageBase, vtableVA, is64, ptrSize, cache)
-}
 
-// dumpRTTI extracts RTTI info from a vtable VA. Shared by opRTTIDump and opVtableScan.
-func dumpRTTI(f *pe.File, imageBase, vtableVA uint64, is64 bool, ptrSize int, cache secCache) (string, error) {
 	if vtableVA < uint64(ptrSize) {
 		return "", fmt.Errorf("va 0x%x is too small for RTTI (vtable[-%d] would underflow)", vtableVA, ptrSize)
 	}
@@ -105,6 +101,19 @@ func dumpRTTI(f *pe.File, imageBase, vtableVA uint64, is64 bool, ptrSize int, ca
 	}
 
 	typeName, err := readTypeDescriptorName(f, imageBase, tdVA, ptrSize, cache)
+	if v := input.view; v != nil {
+		row := resultRow{"kind": "class", "signature": col.signature, "this_offset": col.offset, "constructor_offset": col.cdOffset}
+		if err != nil {
+			row["error"] = err.Error()
+		} else {
+			row["name"] = demangleMSVC(typeName)
+			row["mangled"] = typeName
+		}
+		v.address(row, "", vtableVA)
+		v.address(row, "locator_", colVA)
+		v.address(row, "descriptor_", tdVA)
+		v.add(row)
+	}
 	if err != nil {
 		sb.WriteString(fmt.Sprintf("  TypeDescriptor: 0x%x (read failed: %s)\n", tdVA, err))
 	} else {
@@ -125,6 +134,18 @@ func dumpRTTI(f *pe.File, imageBase, vtableVA uint64, is64 bool, ptrSize int, ca
 	}
 
 	bases, err := readClassHierarchy(f, imageBase, chdVA, is64, ptrSize, cache)
+	if v := input.view; v != nil {
+		row := resultRow{"kind": "hierarchy", "base_count": len(bases)}
+		v.address(row, "", chdVA)
+		if err != nil {
+			row["error"] = err.Error()
+		}
+		v.add(row)
+		for _, b := range bases {
+			v.add(resultRow{"kind": "base", "name": demangleMSVC(b.name), "mangled": b.name, "mdisp": b.mdisp, "pdisp": b.pdisp, "vdisp": b.vdisp})
+		}
+		return "", nil
+	}
 	if err != nil {
 		sb.WriteString(fmt.Sprintf("\n  ClassHierarchy: 0x%x (read failed: %s)\n", chdVA, err))
 	} else if len(bases) > 0 {

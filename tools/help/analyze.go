@@ -12,6 +12,10 @@ Reads PE, ELF and Mach-O files without executing or modifying them.
   analyze(operation="<name>", file_path="/path/to/binary", ...)
 
 Shared conventions:
+- Keep the default for reading. For machine-readable pages and reuse,
+  set output_format="json" and see analyze/results.
+- Use rva instead of va for hex offsets from the image base. For xref it
+  replaces target_va; target_end_va="rva:0x2000" gives an inclusive end.
 - va takes a hex address ("0x140001000") or a symbol: export, import, PDB/DWARF
   function or global, name+0x10. Names match exactly, then by scope suffix
   (area or Rect::area for geo::Rect::area), then ignoring case. An overloaded
@@ -129,6 +133,42 @@ Print struct/class/union/enum definitions by name from the PDB or DWARF.
     type_name: up to 16 names, comma-separated (required)
     pdb_path / pdb_force: as for decompile
     max_output_chars / result_offset: output cap and continuation
+
+## results
+Choose JSON rows, page a saved result or use its addresses in another analysis.
+  analyze(operation="instruction_search", file_path="sample.exe", mnemonic="MOV",
+          displacement="0x10", function_summary={}, output_format="json")
+  analyze(operation="instruction_search", file_path="sample.exe",
+          result_id="<id>", result_offset=20)
+  analyze(operation="instruction_search", file_path="sample.exe",
+          from_result="<id>", function_summary={"show":"CALL"})
+  analyze(operation="disassemble", file_path="sample.exe",
+          from_result="<id>", result_index=2, output_format="json")
+
+  Omit output_format for the usual response. json returns one JSON document.
+  Annotation operations keep their own JSON and IDs. Other operations return
+  rows, total, offset and a temporary result_id. Report rows may contain
+  section, field/value or text. Join long values in part order while more
+  is true. partial means the underlying analysis or collection was limited.
+
+  To page, repeat operation and file_path with result_id and result_offset
+  set to next_offset. No next_offset means the last page. max_results and
+  max_output_chars limit the page; some operations also limit collection.
+  Raise max_output_chars if one row cannot fit. A result_id replays saved
+  rows. Omit it to change filters or see changes to annotations. Results
+  expire on idle or eviction. Rerun the original query if unavailable.
+
+  from_result starts a new analysis in the same session on the same file.
+  result_index counts from zero in the full saved result, across pages.
+  instruction_search and dataflow_search use the remaining known functions.
+  decompile takes up to 16 distinct entries. Other address operations take
+  one addressed row. For raw offsets use disassemble or hexdump.
+
+  address_format in JSON selects both (default), va or rva for mapped
+  address fields. Addresses are hex strings. Raw offset is a byte count.
+  Operand text and report text keep their original notation. The same
+  address conventions apply to all calls that accept va, including rva
+  lists for decompile and ret_search.
 
 ## disassemble
 Disassemble x86 or ARM at a VA or file offset. Use ranges for filtered x86 listings with preceding context.

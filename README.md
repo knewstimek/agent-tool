@@ -87,6 +87,8 @@ Local relative paths resolve against an explicit workspace, then the MCP client 
 | **SetConfig** | Change runtime settings (encoding, file size limit, symlinks, workspace, etc.) | ✅ |
 | **Help** | Built-in usage guide for agents. The large `tools` and `analyze` references return an index and are read one section at a time (`analyze/decompile`) | ✅ |
 
+For reusable analysis rows, pass `output_format="json"` to `analyze`. See `agent_tool_help` topic `analyze/results` for paging, function selection and VA/RVA fields.
+
 ## Decompilation
 
 `analyze(operation="decompile")` turns x86/x64 PE and ELF functions into C with Gosleigh (currently v0.1.19), a Go port of Ghidra's decompiler core.

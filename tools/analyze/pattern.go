@@ -105,7 +105,16 @@ func opPatternSearch(input AnalyzeInput) (string, error) {
 				if absOffset <= 0xFFFFFFFF {
 					secName = sectionForFileOffset(peSections, uint32(absOffset))
 				}
-				if va != "" {
+				if v := input.view; v != nil {
+					row := resultRow{"offset": absOffset, "bytes": matchHex}
+					if secName != "" {
+						row["section"] = secName
+					}
+					if a, err := parseHexAddr(va); err == nil {
+						v.address(row, "", a)
+					}
+					v.add(row)
+				} else if va != "" {
 					if secName != "" {
 						sb.WriteString(fmt.Sprintf("[%s] 0x%08x (%s): %s\n", secName, absOffset, va, formatHexSpaced(matchHex)))
 					} else {
@@ -125,6 +134,11 @@ func opPatternSearch(input AnalyzeInput) (string, error) {
 		fileOffset += patternChunkSize
 	}
 
+	if input.view != nil {
+		input.view.native = true
+		input.view.partial = found >= maxRes
+		return "", nil
+	}
 	sb.WriteString(fmt.Sprintf("\n(%d matches found for pattern '%s')", found, pattern))
 	if found >= maxRes {
 		sb.WriteString(fmt.Sprintf(" -- truncated at max_results=%d", maxRes))

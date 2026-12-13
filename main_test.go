@@ -63,6 +63,42 @@ func connectTestServer(t *testing.T, server *mcp.Server) *mcp.ClientSession {
 	return peer
 }
 
+func TestAnalyzeResultReuseMCP(t *testing.T) {
+	path, err := filepath.Abs("tools/analyze/testdata/pdb/fixture_x64.exe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer := fullSession(t)
+	call := func(client *mcp.ClientSession, args map[string]any, fail bool) map[string]any {
+		t.Helper()
+		args["file_path"] = path
+		res, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "analyze", Arguments: args})
+		if err != nil || res.IsError != fail {
+			t.Fatalf("call %s: %v %v", args["operation"], err, res)
+		}
+		if fail {
+			return nil
+		}
+		var page map[string]any
+		if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &page); err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	src := call(peer, map[string]any{"operation": "instruction_search", "function_summary": map[string]any{}, "output_format": "json", "max_results": 1, "mnemonic": "ret"}, false)
+	replay := map[string]any{"operation": "instruction_search", "result_id": src["result_id"], "result_offset": src["next_offset"]}
+	next := call(peer, replay, false)
+	if next["offset"] != float64(1) || next["result_id"] != src["result_id"] {
+		t.Fatal("missing second page")
+	}
+	call(fullSession(t), replay, true)
+	linked := call(peer, map[string]any{"operation": "disassemble", "from_result": src["result_id"], "output_format": "json", "address_format": "rva", "count": 1}, false)
+	row := linked["rows"].([]any)[0].(map[string]any)
+	if row["rva"] == nil || row["va"] != nil || row["mnemonic"] == nil {
+		t.Errorf("address format: %v", row)
+	}
+}
+
 func TestFunctionSummaryMCP(t *testing.T) {
 	path, err := filepath.Abs("tools/analyze/testdata/pdb/fixture_x64.exe")
 	if err != nil {

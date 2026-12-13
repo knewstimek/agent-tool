@@ -40,6 +40,9 @@ func opEntropy(input AnalyzeInput) (string, error) {
 
 	// Detect binary format from already-loaded data to avoid TOCTOU
 	// (re-opening the file could read different content if modified between reads)
+	if v := input.view; v != nil {
+		v.add(resultRow{"kind": "file", "size": len(data), "entropy": wholeEntropy})
+	}
 	sections := detectSections(data)
 	if len(sections) > 0 {
 		sb.WriteString(fmt.Sprintf("Per-Section Entropy (%d sections):\n", len(sections)))
@@ -51,12 +54,19 @@ func opEntropy(input AnalyzeInput) (string, error) {
 				continue
 			}
 			if sec.size == 0 {
+				if v := input.view; v != nil {
+					v.add(resultRow{"kind": "section", "name": sec.name, "offset": sec.offset, "size": 0})
+				}
 				sb.WriteString(fmt.Sprintf("  %-20s 0x%-10x %-12d %-10s (empty)\n",
 					sec.name, sec.offset, sec.size, "-"))
 				continue
 			}
 			secData := data[sec.offset : sec.offset+sec.size]
 			e := shannonEntropy(secData)
+			if v := input.view; v != nil {
+				v.add(resultRow{"kind": "section", "name": sec.name, "offset": sec.offset, "size": sec.size, "entropy": e})
+				continue
+			}
 			sb.WriteString(fmt.Sprintf("  %-20s 0x%-10x %-12d %-10.4f %s\n",
 				sec.name, sec.offset, sec.size, e, entropyLabel(e)))
 		}
@@ -73,6 +83,10 @@ func opEntropy(input AnalyzeInput) (string, error) {
 			}
 			block := data[off:end]
 			e := shannonEntropy(block)
+			if v := input.view; v != nil {
+				v.add(resultRow{"kind": "block", "offset": off, "size": len(block), "entropy": e})
+				continue
+			}
 			sb.WriteString(fmt.Sprintf("  0x%-10x %-12d %-10.4f %s\n",
 				off, len(block), e, entropyLabel(e)))
 		}

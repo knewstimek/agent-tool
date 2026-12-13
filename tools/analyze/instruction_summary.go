@@ -123,7 +123,7 @@ func (f *summaryFilter) render(input AnalyzeInput, spec instructionSearchSpec, s
 	}
 	var hits []hit
 	for _, fn := range bin.funcTable {
-		if fn.owner != 0 || fn.end <= fn.begin || !f.accepts(fn.begin) {
+		if fn.owner != 0 || fn.end <= fn.begin || !f.accepts(fn.begin) || (input.selection != nil && !input.selection[bin.imageBase+uint64(fn.begin)]) {
 			continue
 		}
 		size := uint64(fn.end - fn.begin)
@@ -173,6 +173,13 @@ func (f *summaryFilter) render(input AnalyzeInput, spec instructionSearchSpec, s
 	return instructionSearchPage(input, capacity, heading, len(hits), search.complete, "functions", slices.Values(hits), func(h hit) string {
 		entry := h.fn.begin
 		va := bin.imageBase + uint64(entry)
+		var rec resultRow
+		var examples []resultRow
+		if v := input.view; v != nil {
+			rec = resultRow{"kind": "function", "size": h.size, "name": bin.symbols[va]}
+			v.address(rec, "", va)
+			v.address(rec, "first_", bin.imageBase+uint64(h.first))
+		}
 		var out strings.Builder
 		fmt.Fprintf(&out, "  %#x", va)
 		if name := bin.symbols[va]; name != "" {
@@ -186,8 +193,26 @@ func (f *summaryFilter) render(input AnalyzeInput, spec instructionSearchSpec, s
 					counts[i]++
 					if counts[i] <= f.Limit {
 						pc := bin.imageBase + uint64(rva)
-						fmt.Fprintf(&out, " | %#x: %s", pc, x86asm.IntelSyntax(inst, pc, nil))
+						line := x86asm.IntelSyntax(inst, pc, nil)
+						if v := input.view; v != nil {
+							item := resultRow{}
+							v.address(item, "", pc)
+							instructionFields(item, line)
+							examples = append(examples, item)
+						} else {
+							fmt.Fprintf(&out, " | %#x: %s", pc, line)
+						}
 					}
+				}
+			}
+			if rec != nil {
+				totals := map[string]int{}
+				for i, n := range counts {
+					totals[f.show[i]] = n
+				}
+				rec["counts"] = totals
+				if examples != nil {
+					rec["instructions"] = examples
 				}
 			}
 			for i, n := range counts {
@@ -195,6 +220,10 @@ func (f *summaryFilter) render(input AnalyzeInput, spec instructionSearchSpec, s
 					fmt.Fprintf(&out, " | +%d %s", n-f.Limit, f.show[i])
 				}
 			}
+		}
+		if rec != nil {
+			input.view.add(rec)
+			return ""
 		}
 		return out.String()
 	})

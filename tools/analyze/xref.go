@@ -135,7 +135,7 @@ func opXref(ctx context.Context, input AnalyzeInput) (string, error) {
 	loc := newXrefLocator(input.FilePath, input.PDBPath, input.PDBForce)
 
 	if input.TargetText != "" {
-		return xrefText(bin, loc, input.TargetText, maxRes), nil
+		return xrefText(bin, loc, input.TargetText, maxRes, input.view), nil
 	}
 
 	if targetVA < bin.imageBase {
@@ -151,6 +151,10 @@ func opXref(ctx context.Context, input AnalyzeInput) (string, error) {
 
 	refs, found := scanXrefs(bin, target, maxRes)
 	var sb strings.Builder
+	if input.view != nil && found > 0 {
+		input.view.references(refs, loc, targetVA, maxRes)
+		return "", nil
+	}
 	writeXrefs(&sb, bin, loc, target.label(), refs, found, maxRes)
 	if found == 0 && !target.isRange() {
 		// Agent-first guidance: 0 direct refs to a mid-function address usually
@@ -268,7 +272,7 @@ func writeXrefs(sb *strings.Builder, bin *xrefBinary, loc *xrefLocator, label st
 
 // xrefText finds the stored strings containing text and the references to
 // each, so "who prints 'Login failed'" is one call.
-func xrefText(bin *xrefBinary, loc *xrefLocator, text string, maxRes int) string {
+func xrefText(bin *xrefBinary, loc *xrefLocator, text string, maxRes int, v *analysisView) string {
 	strs := findXrefStrings(bin, text)
 	var sb strings.Builder
 	if len(strs) == 0 {
@@ -287,6 +291,14 @@ func xrefText(bin *xrefBinary, loc *xrefLocator, text string, maxRes int) string
 			enc = "utf-16"
 		}
 		fmt.Fprintf(&sb, "\n== %q at 0x%x (%s, %s)\n", s.text, s.va, s.section, enc)
+		if v != nil {
+			row := resultRow{"kind": "string", "encoding": enc, "section": s.section}
+			v.address(row, "", s.va)
+			v.addText(row, "value", s.text)
+			if left <= 0 {
+				v.partial = true
+			}
+		}
 		if left <= 0 {
 			sb.WriteString("(skipped: max_results reached)\n")
 			continue
@@ -295,7 +307,11 @@ func xrefText(bin *xrefBinary, loc *xrefLocator, text string, maxRes int) string
 		// does not hide the rest.
 		budget := min(left, max(maxRes/len(strs), 5))
 		refs, found := scanXrefs(bin, bin.target(s.va, s.va), budget)
-		writeXrefs(&sb, bin, loc, fmt.Sprintf("0x%x", s.va), refs, found, budget)
+		if v != nil {
+			v.references(refs, loc, s.va, budget)
+		} else {
+			writeXrefs(&sb, bin, loc, fmt.Sprintf("0x%x", s.va), refs, found, budget)
+		}
 		left -= found
 	}
 	return sb.String()

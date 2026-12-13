@@ -433,6 +433,12 @@ func opRetSearch(input AnalyzeInput) (string, error) {
 	}
 	return instructionSearchPage(input, capacity, heading.String(), len(rows), true, "sequences", slices.Values(rows),
 		func(s *retSeq) string {
+			if v := input.view; v != nil {
+				row := resultRow{"sequence": s.text, "effect": s.effect, "count": s.count, "location": place(s.rva)}
+				v.address(row, "", bin.imageBase+uint64(s.rva)+shift)
+				v.add(row)
+				return ""
+			}
 			times := ""
 			if s.count > 1 {
 				times = fmt.Sprintf(" (x%d)", s.count)

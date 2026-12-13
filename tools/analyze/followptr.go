@@ -63,6 +63,9 @@ func opFollowPtr(input AnalyzeInput) (string, error) {
 	visited := make(map[uint64]bool, count)
 	for i := 0; i < count; i++ {
 		if visited[currentVA] {
+			if input.view != nil {
+				input.view.add(resultRow{"stop": "cycle", "index": i})
+			}
 			sb.WriteString(fmt.Sprintf("[%d] 0x%x -> (circular reference -- already visited)\n", i, currentVA))
 			break
 		}
@@ -70,6 +73,9 @@ func opFollowPtr(input AnalyzeInput) (string, error) {
 		// Read pointer at currentVA
 		val, err := cachedReadValue(f, imageBase, currentVA, ptrSize, cache)
 		if err != nil {
+			if input.view != nil {
+				input.view.add(resultRow{"stop": "read failed", "error": err.Error(), "index": i})
+			}
 			sb.WriteString(fmt.Sprintf("[%d] 0x%x -> (read failed: %s)\n", i, currentVA, err))
 			break
 		}
@@ -80,6 +86,21 @@ func opFollowPtr(input AnalyzeInput) (string, error) {
 
 		sb.WriteString(fmt.Sprintf("[%d] 0x%x%s -> 0x%x%s\n",
 			i, currentVA, annotation, val, nextAnnotation))
+
+		if v := input.view; v != nil {
+			row := resultRow{"index": i, "value": fmt.Sprintf("%#x", val), "note": annotation, "target_note": nextAnnotation}
+			v.address(row, "", currentVA)
+			if val == 0 {
+				row["stop"] = "null"
+			} else if val < imageBase || val-imageBase > 0xffffffff {
+				row["stop"] = "outside image"
+			} else if _, _, err := rvaToFileOffset(f, uint32(val-imageBase)); err != nil {
+				row["stop"] = "unmapped"
+			} else {
+				v.address(row, "target_", val)
+			}
+			v.add(row)
+		}
 
 		if val == 0 {
 			sb.WriteString("    (null pointer -- chain ends)\n")

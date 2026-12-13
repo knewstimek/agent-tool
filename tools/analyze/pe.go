@@ -86,6 +86,10 @@ func opPEInfo(input AnalyzeInput) (string, error) {
 		decodeDllCharacteristics(oh.DllCharacteristics, &sb)
 	}
 
+	if v := input.view; v != nil {
+		v.report(sb.String())
+		sb.Reset()
+	}
 	// Sections
 	filterSection := strings.TrimSpace(input.Section)
 	sb.WriteString(fmt.Sprintf("\nSections (%d):\n", len(f.Sections)))
@@ -98,6 +102,11 @@ func opPEInfo(input AnalyzeInput) (string, error) {
 			continue
 		}
 		flags := peSectionFlags(s.Characteristics)
+		if v := input.view; v != nil {
+			row := resultRow{"kind": "section", "name": name, "offset": s.Offset, "size": s.Size, "virtual_size": s.VirtualSize, "permissions": flags}
+			v.address(row, "", imageBase+uint64(s.VirtualAddress))
+			v.add(row)
+		}
 		sb.WriteString(fmt.Sprintf("  %-10s 0x%-10x 0x%-10x 0x%-10x 0x%-10x %s",
 			name, s.VirtualAddress, s.VirtualSize,
 			s.Offset, s.Size, flags))
@@ -113,6 +122,9 @@ func opPEInfo(input AnalyzeInput) (string, error) {
 	}
 
 	// RVA to file offset conversion if requested
+	if input.view != nil {
+		sb.Reset()
+	}
 	if input.RVA != "" {
 		rvaStr := strings.TrimPrefix(input.RVA, "0x")
 		rvaStr = strings.TrimPrefix(rvaStr, "0X")
@@ -124,14 +136,20 @@ func opPEInfo(input AnalyzeInput) (string, error) {
 			if err != nil {
 				sb.WriteString(fmt.Sprintf("\nRVA 0x%x: %v\n", rva, err))
 			} else {
-				sb.WriteString(fmt.Sprintf("\nRVA 0x%x → File offset 0x%x (section: %s, runtime addr: 0x%x)\n",
-					rva, fileOff, secName, imageBase+rva))
+				if v := input.view; v != nil {
+					row := resultRow{"kind": "mapping", "offset": fileOff, "section": secName}
+					v.address(row, "", imageBase+rva)
+					v.add(row)
+				} else {
+					sb.WriteString(fmt.Sprintf("\nRVA 0x%x → File offset 0x%x (section: %s, runtime addr: 0x%x)\n",
+						rva, fileOff, secName, imageBase+rva))
+				}
 			}
 		}
 	}
 
 	// Imports with IAT VA -- parse Import Directory for per-function IAT slot addresses
-	parseImportsWithIAT(f, imageBase, &sb, input.ResultOffset, input.MaxResults, input.MaxOutputChars, input.FilePath)
+	parseImportsWithIAT(f, imageBase, &sb, input.ResultOffset, input.MaxResults, input.MaxOutputChars, input.FilePath, input.view)
 
 	// Exports (manually parse export directory for DLLs)
 	exports := parseExports(f)
@@ -139,6 +157,18 @@ func opPEInfo(input AnalyzeInput) (string, error) {
 		sb.WriteString(fmt.Sprintf("\nExports (%d):\n", len(exports)))
 		shown := 0
 		for _, exp := range exports {
+			if v := input.view; v != nil {
+				row := resultRow{"kind": "export", "ordinal": exp.ordinal}
+				v.address(row, "", imageBase+uint64(exp.rva))
+				if exp.forwarder {
+					row["forwarder"] = readPEString(f, exp.rva)
+				}
+				v.addText(row, "name", exp.displayName())
+				if v.err != nil {
+					return "", v.err
+				}
+				continue
+			}
 			if exp.forwarder {
 				sb.WriteString(fmt.Sprintf("  0x%x  Ord %d  %s -> %s (forwarder)\n", exp.rva, exp.ordinal, exp.displayName(), readPEString(f, exp.rva)))
 			} else {
@@ -166,7 +196,7 @@ func opPEInfo(input AnalyzeInput) (string, error) {
 
 	// .pdata function list when section=".pdata" is requested
 	if strings.EqualFold(filterSection, ".pdata") {
-		parsePdataFunctionList(f, imageBase, &sb)
+		parsePdataFunctionList(f, imageBase, &sb, input.view)
 	}
 
 	// Auto-disassemble entry point when section=".text" is requested
@@ -174,6 +204,10 @@ func opPEInfo(input AnalyzeInput) (string, error) {
 		parseTextEntryDisasm(f, imageBase, input, &sb)
 	}
 
+	if input.view != nil {
+		input.view.report(sb.String())
+		return "", nil
+	}
 	result, _ := common.TruncateRunes(sb.String(), input.MaxOutputChars, "\n[Output truncated; use section/result_offset/max_results to continue]")
 	return result, nil
 }
@@ -232,7 +266,7 @@ func parseTextEntryDisasm(f *pe.File, imageBase uint64, input AnalyzeInput, sb *
 }
 
 // parsePdataFunctionList outputs all RUNTIME_FUNCTION entries from .pdata as a function table.
-func parsePdataFunctionList(f *pe.File, imageBase uint64, sb *strings.Builder) {
+func parsePdataFunctionList(f *pe.File, imageBase uint64, sb *strings.Builder, v *analysisView) {
 	oh64, ok := f.OptionalHeader.(*pe.OptionalHeader64)
 	if !ok {
 		sb.WriteString("\n.pdata function table requires x64 PE\n")
@@ -290,6 +324,16 @@ func parsePdataFunctionList(f *pe.File, imageBase uint64, sb *strings.Builder) {
 		}
 
 		size := end - begin
+		if v != nil {
+			row := resultRow{"kind": "function", "size": size, "unwind_rva": fmt.Sprintf("%#x", unwind)}
+			v.address(row, "", imageBase+uint64(begin))
+			v.address(row, "end_", imageBase+uint64(end))
+			v.add(row)
+			if v.err != nil {
+				return
+			}
+			continue
+		}
 		sb.WriteString(fmt.Sprintf("  0x%-18x 0x%-18x %-10d 0x%x\n",
 			imageBase+uint64(begin), imageBase+uint64(end), size, unwind))
 		shown++
@@ -1132,7 +1176,7 @@ func fileOffsetToRVA(f *pe.File, fileOff uint32) (uint32, bool) {
 // parseImportsWithIAT parses the Import Directory to show per-function IAT slot VAs.
 // IAT VAs are what FF 15/25 [rip+disp32] instructions reference, making them
 // essential for xref cross-referencing.
-func parseImportsWithIAT(f *pe.File, imageBase uint64, sb *strings.Builder, resultOffset, maxResults, maxOutputChars int, binPath string) {
+func parseImportsWithIAT(f *pe.File, imageBase uint64, sb *strings.Builder, resultOffset, maxResults, maxOutputChars int, binPath string, v *analysisView) {
 	// opPEInfo is also exercised directly by package tests, so retain safe
 	// defaults even when the MCP handler's normalization was bypassed.
 	if maxResults <= 0 {
@@ -1323,6 +1367,17 @@ func parseImportsWithIAT(f *pe.File, imageBase uint64, sb *strings.Builder, resu
 			if shown >= maxResults {
 				hasMore = true
 				break
+			}
+			if v != nil {
+				row := resultRow{"kind": "import", "library": dll.name}
+				v.address(row, "", e.va)
+				v.addText(row, "name", e.name)
+				if v.err != nil {
+					return
+				}
+				shown++
+				seen++
+				continue
 			}
 			line, _ := common.TruncateRunes(fmt.Sprintf("    0x%x  %s\n", e.va, e.name), min(maxOutputChars/2, 10000), "…\n")
 			fragment := line

@@ -160,7 +160,7 @@ func parseInstructionSearchSpec(input AnalyzeInput) (instructionSearchSpec, erro
 			spec.displacements = append(spec.displacements, int64(value))
 		}
 	}
-	if spec.mnemonic == "" && !spec.hasRegister && !spec.hasImmediate && len(spec.displacements) == 0 {
+	if input.selection == nil && spec.mnemonic == "" && !spec.hasRegister && !spec.hasImmediate && len(spec.displacements) == 0 {
 		return spec, fmt.Errorf("instruction_search requires at least one of mnemonic, register, immediate, or displacement")
 	}
 	if input.TraceValues != nil && *input.TraceValues && !spec.hasImmediate {

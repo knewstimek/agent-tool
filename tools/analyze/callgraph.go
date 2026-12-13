@@ -235,6 +235,54 @@ func opCallGraph(input AnalyzeInput) (string, error) {
 		rootCallers = findCallers(execSections, rootFunc.begin, funcTable)
 	}
 
+	if v := input.view; v != nil {
+		root := imageBase + uint64(rootFunc.begin)
+		node := func(kind string, va uint64) resultRow {
+			row := resultRow{"kind": kind, "name": funcName(va, symbols)}
+			v.address(row, "", va)
+			v.address(row, "function_", va)
+			return row
+		}
+		row := node("function", root)
+		row["depth"] = depth
+		row["nodes"] = len(visited)
+		v.add(row)
+		for _, c := range rootCallers {
+			row := node("caller", imageBase+uint64(c.rva))
+			if c.tail {
+				row["tail"] = true
+			}
+			if c.thunk != 0 {
+				v.address(row, "thunk_", imageBase+uint64(c.thunk))
+			}
+			v.add(row)
+		}
+		for _, p := range rootDataRefs(input.FilePath, root, symbols) {
+			v.add(resultRow{"kind": "data", "text": strings.TrimSpace(p)})
+		}
+		for _, edge := range edges {
+			row := node("callee", edge.calleeVA)
+			v.address(row, "caller_", edge.callerVA)
+			v.add(row)
+		}
+		var callers []uint64
+		for a := range imports {
+			callers = append(callers, a)
+		}
+		sort.Slice(callers, func(i, j int) bool { return callers[i] < callers[j] })
+		for _, a := range callers {
+			for _, s := range imports[a] {
+				r := resultRow{"kind": "import", "name": s}
+				v.address(r, "caller_", a)
+				v.add(r)
+			}
+		}
+		v.partial = len(visited) >= maxNodes
+		if len(unverified) > 0 {
+			v.add(resultRow{"warning": "unverified targets omitted", "callers": len(unverified)})
+		}
+		return "", nil
+	}
 	// Format output
 	var sb strings.Builder
 	rootName := funcName(imageBase+uint64(rootFunc.begin), symbols)

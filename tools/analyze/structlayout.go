@@ -108,6 +108,15 @@ func opStructLayout(input AnalyzeInput) (string, error) {
 		}
 
 		ann := classifyValue(f, imageBase, val, symbols)
+		if v := input.view; v != nil {
+			row := resultRow{"field_offset": off, "bytes": strings.ReplaceAll(hexStr, " ", ""), "value": fmt.Sprintf("%#x", val), "annotation": ann}
+			if name := symbols[slotVA]; name != "" {
+				row["name"] = name
+			}
+			v.address(row, "", slotVA)
+			v.add(row)
+			continue
+		}
 		sb.WriteString(fmt.Sprintf("+0x%-5x %-18s 0x%-16x %s\n",
 			off, hexStr, val, ann))
 
@@ -121,6 +130,11 @@ func opStructLayout(input AnalyzeInput) (string, error) {
 	remaining := len(data) % ptrSize
 	if remaining > 0 {
 		off := numSlots * ptrSize
+		if v := input.view; v != nil {
+			row := resultRow{"field_offset": off, "bytes": fmt.Sprintf("%x", data[off:])}
+			v.address(row, "", startVA+uint64(off))
+			v.add(row)
+		}
 		var parts []string
 		for j := 0; j < remaining; j++ {
 			parts = append(parts, fmt.Sprintf("%02x", data[off+j]))

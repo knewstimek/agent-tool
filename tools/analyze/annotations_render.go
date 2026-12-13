@@ -99,6 +99,10 @@ func renderDisassemblyBlocks(ctx context.Context, input AnalyzeInput, blocks []d
 		}
 		notes, notice = nil, annotationLoadWarning(err)
 	}
+	if input.view != nil {
+		input.view.listing(input, blocks, notes, notice)
+		return "", nil
+	}
 	if len(notes) == 0 && notice == "" {
 		return pageOutput(strings.Join(lines, "\n"), input.ResultOffset, input.MaxOutputChars, "disassemble"), nil
 	}

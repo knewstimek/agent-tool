@@ -150,6 +150,12 @@ func opVtableScan(input AnalyzeInput) (string, error) {
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("Found %d vtable(s) with RTTI in .rdata (%d-bit):\n\n", len(results), ptrSize*8))
 	for i, r := range results {
+		if v := input.view; v != nil {
+			row := resultRow{"class": r.className, "mangled": r.mangled}
+			v.address(row, "", r.va)
+			v.add(row)
+			continue
+		}
 		if r.className != r.mangled {
 			sb.WriteString(fmt.Sprintf("  [%d] 0x%x  %s (%s)\n", i, r.va, r.className, r.mangled))
 		} else {

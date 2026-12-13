@@ -64,6 +64,14 @@ func opHexdump(input AnalyzeInput) (string, error) {
 	for i := 0; i < n; i += bytesPerLine {
 		addr := displayBase + uint64(offset) + uint64(i)
 
+		if v := input.view; v != nil {
+			row := resultRow{"offset": offset + int64(i), "bytes": fmt.Sprintf("%x", buf[i:min(n, i+bytesPerLine)])}
+			if input.VA != "" {
+				v.address(row, "", addr)
+			}
+			v.add(row)
+			continue
+		}
 		// Hex part
 		var hexParts []string
 		for j := 0; j < bytesPerLine; j++ {

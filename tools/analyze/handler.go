@@ -2,6 +2,7 @@ package analyze
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -24,6 +25,15 @@ type AnalyzeInput struct {
 	FilePath  string `json:"file_path,omitempty" jsonschema:"Binary file path,required"`
 	Path      string `json:"path,omitempty" jsonschema:"Alias for file_path"`
 
+	OutputFormat  string `json:"output_format,omitempty" jsonschema:"Omit for existing output. json returns rows and a reusable result_id. Annotation operations keep their native JSON."`
+	AddressFormat string `json:"address_format,omitempty" jsonschema:"JSON address fields: both (default), va or rva. File offsets stay separate."`
+	ResultID      string `json:"result_id,omitempty" jsonschema:"Read a saved JSON page for this operation and file without rerunning. Use result_offset for the next row."`
+	FromResult    string `json:"from_result,omitempty" jsonschema:"Reuse a saved JSON result on the same file. instruction_search and dataflow_search filter its functions; decompile takes up to 16 entries. Other address operations take one row."`
+	ResultIndex   int    `json:"result_index,omitempty" jsonschema:"Zero-based source row for from_result (default 0)."`
+
+	view      *analysisView
+	selection map[uint64]bool
+
 	// disassemble / function_at / follow_ptr parameters
 	Ranges    []DisasmRange `json:"ranges,omitempty" jsonschema:"disassemble x86: 1-16 byte ranges (1 MiB total), each with offset or PE va/rva and length. Optional include/exclude regex and before context per range. Replaces top-level va/offset."`
 	Offset    int           `json:"offset,omitempty" jsonschema:"Byte offset to start from. Default: 0"`
@@ -45,7 +55,7 @@ type AnalyzeInput struct {
 
 	// pe_info / elf_info / macho_info parameters
 	Section        string `json:"section,omitempty" jsonschema:"Filter by section name (e.g. '.text', '.rdata'). Empty = show all"`
-	RVA            string `json:"rva,omitempty" jsonschema:"RVA to convert to file offset (hex string, e.g. '0x36A20'). For pe_info and annotation_set/list; annotations resolve RVA from the PE image base"`
+	RVA            string `json:"rva,omitempty" jsonschema:"Hex image-relative address instead of va (xref: target_va). Comma lists for decompile and ret_search. pe_info maps a PE RVA to offset; annotation_set/list use PE RVAs."`
 	ResultOffset   int    `json:"result_offset,omitempty" jsonschema:"Paging offset: row index for annotation_list and instruction_search; import index for pe_info; character offset for strings, disassemble, decompile and type_info. Default: 0"`
 	MaxOutputChars int    `json:"max_output_chars,omitempty" jsonschema:"Maximum returned text characters for paged analysis output. Default: 32768, Max: 131072. Annotation writes require at least 256; large write results return a short success receipt."`
 
@@ -68,7 +78,7 @@ type AnalyzeInput struct {
 
 	// xref parameters
 	TargetVA    string `json:"target_va,omitempty" jsonschema:"Target address to find references to (hex or a symbol name), or inclusive range start when target_end_va is set. For xref operation."`
-	TargetEndVA string `json:"target_end_va,omitempty" jsonschema:"Optional inclusive end of the target address range (hex). Omit for an exact-address xref."`
+	TargetEndVA string `json:"target_end_va,omitempty" jsonschema:"Inclusive xref end VA (hex) or rva:0x2000. Omit for an exact address."`
 	TargetText  string `json:"target_text,omitempty" jsonschema:"xref: find the stored strings containing this text (UTF-8 and UTF-16LE), then the references to each. Instead of target_va"`
 	Field       string `json:"field,omitempty" jsonschema:"xref: structure field as Class::member (offset from the PDB or DWARF; the class as decompile prints it or qualified); lists the functions that access it, confirmed by decompiling candidates. Instead of target_va"`
 
@@ -155,6 +165,15 @@ var validOperations = map[string]bool{
 
 // Handle dispatches to the appropriate operation.
 func Handle(ctx context.Context, req *mcp.CallToolRequest, input AnalyzeInput) (*mcp.CallToolResult, AnalyzeOutput, error) {
+	result, out, err := handleAnalysis(ctx, req, input)
+	if result != nil && result.IsError && (strings.EqualFold(strings.TrimSpace(input.OutputFormat), "json") || input.ResultID != "") && !json.Valid([]byte(out.Result)) {
+		data, _ := json.Marshal(resultRow{"operation": input.Operation, "error": out.Result})
+		return errorResult(string(data))
+	}
+	return result, out, err
+}
+
+func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input AnalyzeInput) (*mcp.CallToolResult, AnalyzeOutput, error) {
 	op := strings.ToLower(strings.TrimSpace(input.Operation))
 	allOps := "disassemble, instruction_search, dataflow_search, ret_search, pe_info, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest"
 	if op == "" {
@@ -251,6 +270,16 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input AnalyzeInput) (
 	// their own per-operation size checks. This allows analyzing multi-GB
 	// binaries with debug symbols (common for game servers).
 
+	page := input
+	owner := common.ToolSession(ctx)
+	if req != nil && req.Session != nil {
+		owner = req.Session
+	}
+	if cached, err := prepareAnalysis(&input, op, owner); err != nil {
+		return errorResult(err.Error())
+	} else if cached != nil {
+		return cached.respond(page)
+	}
 	if vaOperations[op] {
 		if err := resolveSymbolArgs(&input); err != nil {
 			return errorResult(err.Error())
@@ -323,6 +352,12 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input AnalyzeInput) (
 		return errorResult(err.Error())
 	}
 
+	if input.view != nil {
+		if err := input.view.finish(result, input); err != nil {
+			return errorResult(err.Error())
+		}
+		return input.view.respond(page)
+	}
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{&mcp.TextContent{Text: result}},
 	}, AnalyzeOutput{Result: result}, nil
@@ -332,7 +367,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input AnalyzeInput) (
 func Register(server *mcp.Server) {
 	common.SafeAddYieldingTool(server, &mcp.Tool{
 		Name:        "analyze",
-		Description: `Inspect PE/ELF/Mach-O files without executing them. Decompile x86/x64 PE/ELF to C. Use disassemble with ranges for filtered x86 listings with context, instruction_search for operand searches (function_summary to see calls in matching functions) and pattern_search for bytes. va accepts hex or a symbol. See agent_tool_help topic="analyze/<operation>".`,
+		Description: `Inspect PE/ELF/Mach-O files without executing them. Decompile x86/x64 PE/ELF to C. Use disassemble with ranges for filtered x86 listings with context, instruction_search for operand searches (function_summary to see calls in matching functions) and pattern_search for bytes. Use va or rva. output_format=json returns rows and a result_id for paging or from_result. See agent_tool_help topic="analyze/<operation>".`,
 	}, Handle)
 }
 

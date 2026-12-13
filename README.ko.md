@@ -86,6 +86,8 @@ SSH 실행, MySQL 쿼리, 파일 복사, Windows 스크린샷/클립보드 이�
 | **SetConfig** | 런타임 설정 변경 (인코딩, 파일 크기 제한, symlink, workspace 등) | ✅ |
 | **Help** | 에이전트용 내장 사용법 안내. 분량이 큰 `tools`·`analyze`는 목차를 돌려주고 섹션 단위(`analyze/decompile`)로 조회 | ✅ |
 
+분석 결과를 재사용하려면 `analyze`에 `output_format="json"`을 지정합니다. 페이지 조회, 함수 선택 및 VA/RVA 필드는 `agent_tool_help`의 `analyze/results`를 참고하세요.
+
 ## 디컴파일
 
 `analyze(operation="decompile")`는 x86/x64 PE·ELF 함수를 C로 디컴파일합니다. 엔진은 Ghidra 디컴파일러 코어의 Go 포트인 Gosleigh(현재 v0.1.19)입니다.

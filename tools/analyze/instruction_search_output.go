@@ -90,7 +90,17 @@ func renderInstructionSearch(input AnalyzeInput, spec instructionSearchSpec, bin
 						return
 					}
 				}
-			}, formatInstructionSearchGroup), nil
+			}, func(g instructionSearchGroup) string {
+				if v := input.view; v != nil {
+					rec := resultRow{"kind": "function", "name": g.name, "direct": g.direct, "trace": g.trace, "candidate": g.candidate, "possible": g.possible}
+					if g.name != "outside known functions" {
+						v.address(rec, "", g.va)
+					}
+					v.add(rec)
+					return ""
+				}
+				return formatInstructionSearchGroup(g)
+			}), nil
 	}
 	loc := &xrefLocator{imageBase: bin.imageBase, funcs: bin.funcTable, symbols: bin.symbols}
 	mode := 32
@@ -100,7 +110,7 @@ func renderInstructionSearch(input AnalyzeInput, spec instructionSearchSpec, bin
 	return instructionSearchPage(input, capacity, heading.String(), directTotal+len(traces), complete, "matches", rows,
 		func(row instructionSearchRow) string {
 			va := bin.imageBase + uint64(row.rva)
-			label, _ := loc.function(va)
+			label, entry := loc.function(va)
 			if label != "" {
 				label = "  ; in " + label
 			}
@@ -112,6 +122,21 @@ func renderInstructionSearch(input AnalyzeInput, spec instructionSearchSpec, bin
 						description = x86asm.IntelSyntax(inst, va, nil)
 					}
 				}
+			}
+			if v := input.view; v != nil {
+				rec := resultRow{"confidence": row.confidence}
+				v.address(rec, "", va)
+				if entry != 0 {
+					v.address(rec, "function_", entry)
+				}
+				if row.trace != "" {
+					rec["kind"] = "trace"
+					rec["text"] = row.trace
+				} else {
+					instructionFields(rec, description)
+				}
+				v.add(rec)
+				return ""
 			}
 			return fmt.Sprintf("  [%s] 0x%x: %s%s", row.confidence, va, description, label)
 		}), nil
@@ -183,6 +208,24 @@ func formatInstructionSearchGroup(g instructionSearchGroup) string {
 
 func instructionSearchPage[T any](input AnalyzeInput, capacity int, heading string, total int, complete bool, unit string,
 	rows iter.Seq[T], format func(T) string) string {
+	if v := input.view; v != nil {
+		v.native = true
+		v.partial = !complete
+		if v.op == "dataflow_search" || v.op == "ret_search" {
+			v.report(heading)
+		}
+		for row := range rows {
+			before := len(v.rows)
+			line := format(row)
+			if v.err != nil {
+				break
+			}
+			if len(v.rows) == before {
+				v.report(line)
+			}
+		}
+		return ""
+	}
 	offset := min(max(0, input.ResultOffset), total)
 	limit := total
 	if input.MaxResults > 0 {

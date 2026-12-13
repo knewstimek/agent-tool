@@ -156,6 +156,25 @@ func compactInputSchema(encoded []byte, tool, operation string) ([]byte, error) 
 	result := map[string]any{"type": "object"}
 	filtered := make(map[string]any)
 	if hasShape {
+		if tool == "analyze" {
+			filtered["output_format"] = properties["output_format"]
+			if !strings.HasPrefix(operation, "annotation_") {
+				for _, key := range []string{"address_format", "result_id", "max_output_chars", "result_offset"} {
+					filtered[key] = properties[key]
+				}
+				switch operation {
+				case "disassemble", "dataflow_search", "ret_search", "hexdump", "xref", "function_at", "decompile", "call_graph", "follow_ptr", "rtti_dump", "struct_layout":
+					filtered["rva"] = properties["rva"]
+					fallthrough
+				case "instruction_search":
+					filtered["from_result"] = properties["from_result"]
+					filtered["result_index"] = properties["result_index"]
+				}
+				if len(shape.required) > 2 {
+					shape.required = []string{"operation", "file_path"}
+				}
+			}
+		}
 		for _, name := range shape.fields {
 			property, ok := properties[name]
 			if !ok {

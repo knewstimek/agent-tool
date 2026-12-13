@@ -894,6 +894,14 @@ func opDataflowSearch(input AnalyzeInput) (string, error) {
 	var heading strings.Builder
 	var only map[uint32]bool
 	var at uint32
+	if input.selection != nil {
+		only = map[uint32]bool{}
+		for va := range input.selection {
+			if va >= bin.imageBase && va-bin.imageBase <= 0xffffffff {
+				only[uint32(va-bin.imageBase)] = true
+			}
+		}
+	}
 	if strings.TrimSpace(input.VA) != "" {
 		va, err := parseHexAddr(input.VA)
 		if err != nil {
@@ -917,7 +925,7 @@ func opDataflowSearch(input AnalyzeInput) (string, error) {
 	traces, d, complete, capped := runDataflow(bin, filter, only, at)
 	conv := convFor(bin)
 	fmt.Fprintf(&heading, "Arguments: %s\n", conv.name)
-	if only != nil {
+	if only != nil && input.selection == nil {
 		writeDataflowState(&heading, bin, d, at)
 	}
 	fmt.Fprintf(&heading, "Dataflow findings: %d (%s)", len(traces), filter)
@@ -931,7 +939,16 @@ func opDataflowSearch(input AnalyzeInput) (string, error) {
 	if input.GroupByFunction {
 		groups := groupDataflow(bin, traces)
 		return instructionSearchPage(input, capacity, heading.String(), len(groups), complete, "functions",
-			slices.Values(groups), func(g dataflowGroup) string { return g.text }), nil
+			slices.Values(groups), func(g dataflowGroup) string {
+				if v := input.view; v != nil {
+					row := resultRow{"kind": "function", "total": g.total, "summary": g.text}
+					if g.va != 0 {
+						v.address(row, "", g.va)
+					}
+					v.add(row)
+				}
+				return g.text
+			}), nil
 	}
 	loc := &xrefLocator{imageBase: bin.imageBase, funcs: bin.funcTable, symbols: bin.symbols}
 	return instructionSearchPage(input, capacity, heading.String(), len(traces), complete, "findings", slices.Values(traces),
@@ -946,6 +963,15 @@ func opDataflowSearch(input AnalyzeInput) (string, error) {
 				if name, _ := loc.function(va); name != "" {
 					label = "  ; in " + name
 				}
+			}
+			if v := input.view; v != nil {
+				row := resultRow{"kind": h.kind, "confidence": confidence, "text": h.text}
+				v.address(row, "", va)
+				if _, fn := loc.function(va); fn != 0 {
+					v.address(row, "function_", fn)
+				}
+				v.add(row)
+				return ""
 			}
 			return fmt.Sprintf("  [%s] 0x%x: %s%s", confidence, va, h.text, label)
 		}), nil

@@ -220,7 +220,11 @@ func formatDecompile(input AnalyzeInput, targets []string, lines []decompileLine
 		}
 	}
 
+	if input.view != nil {
+		input.view.report(sb.String())
+	}
 	for _, t := range targets {
+		start := sb.Len()
 		r, have := results[t]
 		sb.WriteString("\n")
 		switch {
@@ -242,7 +246,20 @@ func formatDecompile(input AnalyzeInput, targets []string, lines []decompileLine
 			for _, w := range r.Warnings {
 				fmt.Fprintf(&sb, "// warning: %s\n", w)
 			}
-			sb.WriteString(renderAnnotatedC(r.C, input.annotations[fmt.Sprintf("%016x", r.Entry)], input.LineNumbers))
+			code := renderAnnotatedC(r.C, input.annotations[fmt.Sprintf("%016x", r.Entry)], input.LineNumbers)
+			if v := input.view; v != nil {
+				row := resultRow{"kind": "function", "name": r.Name, "target": t}
+				v.address(row, "", r.Entry)
+				if r.Note != "" || len(r.Warnings) > 0 || len(r.Bounded) > 0 || len(r.Assumed) > 0 {
+					v.addText(resultRow{"kind": "notes", "target": t}, "text", sb.String()[start:])
+				}
+				v.addText(row, "code", code)
+				if r.Types != "" {
+					v.addText(resultRow{"kind": "types", "target": t}, "text", r.Types)
+				}
+				continue
+			}
+			sb.WriteString(code)
 			if r.Types != "" {
 				fmt.Fprintf(&sb, "// types named above (from %s):\n%s", load.PDB, r.Types)
 			}
@@ -269,6 +286,12 @@ func formatDecompile(input AnalyzeInput, targets []string, lines []decompileLine
 			fmt.Fprintf(&sb, "// %s: not decompiled: %s\n", t, reason)
 			sb.WriteString("// " + decompileSuggestion("timeout", t) + "\n")
 		}
+		if v := input.view; v != nil {
+			v.addText(resultRow{"kind": "error", "target": t}, "message", sb.String()[start:])
+		}
+	}
+	if input.view != nil {
+		return ""
 	}
 
 	// The worker keeps the binary loaded, so continuing with result_offset
