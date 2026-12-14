@@ -161,7 +161,8 @@ Choose JSON rows, page a saved result or use its addresses in another analysis.
   from_result starts a new analysis in the same session on the same file.
   result_index counts from zero in the full saved result, across pages.
   instruction_search and dataflow_search use the remaining known functions.
-  decompile takes up to 16 distinct entries. Other address operations take
+  decompile takes up to 16 distinct entries. pe_read takes one row per read.
+  Other address operations take
   one addressed row. For raw offsets use disassemble or hexdump.
 
   address_format in JSON selects both (default), va or rva for mapped
@@ -444,6 +445,20 @@ List instruction sequences ending in ret, an indirect jmp/call or a system call 
                   inside instructions, padding, data or packed bytes
     max_results, result_offset, max_output_chars: paging as instruction_search
   Collection stops at 500000 distinct sequences.
+
+## pe_read
+Read packed little-endian records in PE headers or one section per read.
+  analyze(operation="pe_read", file_path="sample.exe", output_format="json",
+          reads=[{"rva":"0","types":"u16"},
+                 {"rva":"0x2000","types":"i32,f32","count":8,"nonzero":true}])
+
+  Give 1-64 reads with hex va or rva. With from_result omit addresses:
+  each read uses the next mapped row starting at result_index, in order.
+  types: up to 16 fields (u8/i8, u16/i16, u32/i32, u64/i64, f32, f64).
+  count defaults to 1 record. Limit 4096 values total. nonzero skips
+  records whose bytes are all zero. Virtual section tails read as zero.
+  JSON read and index are zero-based. values follow types in order.
+  64-bit integers and nonfinite floats are strings. See results for paging.
 
 ## pe_info
 Parse PE headers (EXE/DLL): sections, imports with IAT slot VAs, exports and an RVA-to-file-offset table.

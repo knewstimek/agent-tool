@@ -46,6 +46,7 @@ var compactOperationShapes = map[string]map[string]operationShape{
 			fields:   []string{"operation", "file_path", "va", "base_addr", "count", "findings", "register", "query", "reached_only", "max_results", "result_offset", "max_output_chars"},
 			required: []string{"operation", "file_path"},
 		},
+		"pe_read": {fields: []string{"operation", "file_path", "reads", "max_results"}, required: []string{"operation", "file_path"}},
 		"pe_info": {
 			fields:   []string{"operation", "file_path", "section", "rva", "result_offset", "max_results", "max_output_chars"},
 			required: []string{"operation", "file_path"},
@@ -166,7 +167,7 @@ func compactInputSchema(encoded []byte, tool, operation string) ([]byte, error) 
 				case "disassemble", "dataflow_search", "ret_search", "hexdump", "xref", "function_at", "decompile", "call_graph", "follow_ptr", "rtti_dump", "struct_layout":
 					filtered["rva"] = properties["rva"]
 					fallthrough
-				case "instruction_search":
+				case "instruction_search", "pe_read":
 					filtered["from_result"] = properties["from_result"]
 					filtered["result_index"] = properties["result_index"]
 				}

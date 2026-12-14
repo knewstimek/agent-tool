@@ -21,14 +21,14 @@ const (
 
 // AnalyzeInput defines parameters for the static binary analysis tool.
 type AnalyzeInput struct {
-	Operation string `json:"operation" jsonschema:"Operation: disassemble, instruction_search, dataflow_search, ret_search, pe_info, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest,required"`
+	Operation string `json:"operation" jsonschema:"Operation: disassemble, instruction_search, dataflow_search, ret_search, pe_info, pe_read, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest,required"`
 	FilePath  string `json:"file_path,omitempty" jsonschema:"Binary file path,required"`
 	Path      string `json:"path,omitempty" jsonschema:"Alias for file_path"`
 
 	OutputFormat  string `json:"output_format,omitempty" jsonschema:"Omit for existing output. json returns rows and a reusable result_id. Annotation operations keep their native JSON."`
 	AddressFormat string `json:"address_format,omitempty" jsonschema:"JSON address fields: both (default), va or rva. File offsets stay separate."`
 	ResultID      string `json:"result_id,omitempty" jsonschema:"Read a saved JSON page for this operation and file without rerunning. Use result_offset for the next row."`
-	FromResult    string `json:"from_result,omitempty" jsonschema:"Reuse a saved JSON result on the same file. instruction_search and dataflow_search filter its functions; decompile takes up to 16 entries. Other address operations take one row."`
+	FromResult    string `json:"from_result,omitempty" jsonschema:"Reuse a saved JSON result on the same file. instruction_search and dataflow_search filter its functions; decompile takes up to 16 entries. pe_read takes one row per read. Other address operations take one row."`
 	ResultIndex   int    `json:"result_index,omitempty" jsonschema:"Zero-based source row for from_result (default 0)."`
 
 	view      *analysisView
@@ -49,6 +49,8 @@ type AnalyzeInput struct {
 	MinLength  int    `json:"min_length,omitempty" jsonschema:"Minimum string length for strings operation. Default: 4"`
 	MaxResults int    `json:"max_results,omitempty" jsonschema:"Maximum results. annotation_list: Default 50, Max 200. strings: Default 500, Max 2000. pe_info imports: Default 500, Max 100000"`
 	Encoding   string `json:"encoding,omitempty" jsonschema:"String encoding to search for: ascii (default) or utf8"`
+
+	Reads []PERead `json:"reads,omitempty" jsonschema:"pe_read: 1-64 typed reads. See analyze/pe_read."`
 
 	// hexdump parameters
 	Length int `json:"length,omitempty" jsonschema:"Number of bytes for hexdump. Default: 256, Max: 4096"`
@@ -135,6 +137,7 @@ var validOperations = map[string]bool{
 	"dataflow_search":    true,
 	"ret_search":         true,
 	"pe_info":            true,
+	"pe_read":            true,
 	"elf_info":           true,
 	"macho_info":         true,
 	"strings":            true,
@@ -175,7 +178,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input AnalyzeInput) (
 
 func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input AnalyzeInput) (*mcp.CallToolResult, AnalyzeOutput, error) {
 	op := strings.ToLower(strings.TrimSpace(input.Operation))
-	allOps := "disassemble, instruction_search, dataflow_search, ret_search, pe_info, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest"
+	allOps := "disassemble, instruction_search, dataflow_search, ret_search, pe_info, pe_read, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest"
 	if op == "" {
 		return errorResult("operation is required (" + allOps + ")")
 	}
@@ -184,6 +187,9 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 	}
 	if input.FunctionSummary != nil && op != "instruction_search" {
 		return errorResult("function_summary requires operation=instruction_search")
+	}
+	if input.Reads != nil && op != "pe_read" {
+		return errorResult("reads requires pe_read")
 	}
 	if input.Ranges != nil && op != "disassemble" {
 		return errorResult("ranges requires operation=disassemble")
@@ -296,6 +302,8 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 		result, err = opDataflowSearch(input)
 	case "ret_search":
 		result, err = opRetSearch(input)
+	case "pe_read":
+		result, err = opPERead(input)
 	case "pe_info":
 		result, err = opPEInfo(input)
 	case "elf_info":
@@ -367,7 +375,7 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 func Register(server *mcp.Server) {
 	common.SafeAddYieldingTool(server, &mcp.Tool{
 		Name:        "analyze",
-		Description: `Inspect PE/ELF/Mach-O files without executing them. Decompile x86/x64 PE/ELF to C. Use disassemble with ranges for filtered x86 listings with context, instruction_search for operand searches (function_summary to see calls in matching functions) and pattern_search for bytes. Use va or rva. output_format=json returns rows and a result_id for paging or from_result. See agent_tool_help topic="analyze/<operation>".`,
+		Description: `Inspect PE/ELF/Mach-O files without executing them. Decompile x86/x64 PE/ELF to C. Use disassemble with ranges for filtered x86 listings with context, instruction_search for operand searches (function_summary to see calls in matching functions) pattern_search for bytes and pe_read for typed PE arrays. Use va or rva. output_format=json returns rows and a result_id for paging or from_result. See agent_tool_help topic="analyze/<operation>".`,
 	}, Handle)
 }
 

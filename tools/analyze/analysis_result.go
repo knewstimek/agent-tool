@@ -218,6 +218,20 @@ func (v *analysisView) use(in *AnalyzeInput, op string) error {
 	if in.VA != "" || in.RVA != "" || in.TargetVA != "" || in.TargetEndVA != "" || in.TargetText != "" || in.Field != "" || in.Ranges != nil || in.Offset != 0 {
 		return fmt.Errorf("from_result replaces the address; omit address fields and ranges")
 	}
+	if op == "pe_read" {
+		if len(in.Reads) > len(v.refs)-in.ResultIndex {
+			return fmt.Errorf("not enough saved rows for reads")
+		}
+		in.Reads = append([]PERead(nil), in.Reads...)
+		for i, read := range in.Reads {
+			addr := v.refs[in.ResultIndex+i].addr
+			if addr == "" || read.VA != "" || read.RVA != "" {
+				return fmt.Errorf("reads[%d] needs a mapped source row and no explicit address", i)
+			}
+			in.Reads[i].VA = addr
+		}
+		return nil
+	}
 	if op == "instruction_search" || op == "dataflow_search" || op == "decompile" {
 		in.selection = map[uint64]bool{}
 		var targets []string
