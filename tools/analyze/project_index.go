@@ -4,6 +4,7 @@ import (
 	"agent-tool/common"
 	"crypto/sha256"
 	"database/sql"
+	"debug/pe"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -129,7 +130,7 @@ func (p *analysisProject) ensureIndex(m projectMember) (resultRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	engine := "p2:" + toolIdentity()
+	engine := "p3:" + toolIdentity()
 	minlen := p.MinLength
 	if minlen == 0 {
 		minlen = 4
@@ -308,7 +309,13 @@ func (p *analysisProject) indexProjectStrings(tx *sql.Tx, m projectMember, engin
 func (p *analysisProject) indexCode(tx *sql.Tx, m projectMember, pdb, engine string, put projectPut) error {
 	bin, err := cgOpenBinaryPDB(m.Path, false)
 	if err != nil {
-		return put("format", "unknown", resultRow{"format": "unknown", "diagnostic": err.Error()})
+		image, peErr := pe.Open(m.Path)
+		if peErr != nil {
+			return put("format", "unknown", resultRow{"format": "unknown", "diagnostic": err.Error()})
+		}
+		defer image.Close()
+		base := peImageBase(image)
+		bin = &cgBinary{format: "PE", imageBase: base, arch: "unknown", imports: peImports(image, base, "")}
 	}
 	if bin.closer != nil {
 		defer bin.closer()
@@ -338,6 +345,9 @@ func (p *analysisProject) indexCode(tx *sql.Tx, m projectMember, pdb, engine str
 		if err = put("symbol", fmt.Sprintf("%016x", va), resultRow{"va": fmt.Sprintf("%#x", va), "name": name}); err != nil {
 			return err
 		}
+	}
+	if err = indexLibraries(bin, m.Path, put); err != nil {
+		return err
 	}
 	for va, imp := range bin.imports {
 		if err = put("import", fmt.Sprintf("%016x", va), resultRow{"va": fmt.Sprintf("%#x", va), "name": imp.display(), "dll": imp.dll}); err != nil {

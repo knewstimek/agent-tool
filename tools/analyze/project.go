@@ -15,6 +15,7 @@ import (
 )
 
 type ProjectOptions struct {
+	Jobs      []ProjectJob   `json:"jobs,omitempty"`
 	Key       string         `json:"key,omitempty"`
 	Revision  int            `json:"revision,omitempty"`
 	Record    *ProjectRecord `json:"record,omitempty"`
@@ -143,6 +144,8 @@ func (p *analysisProject) run() (resultRow, error) {
 		return nil, fmt.Errorf("unknown project %q", p.Name)
 	}
 	switch p.Action {
+	case "batch":
+		return p.batch()
 	case "compare":
 		return p.compare()
 	case "put", "history", "records", "replay":
