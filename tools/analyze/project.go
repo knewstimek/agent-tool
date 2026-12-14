@@ -143,6 +143,8 @@ func (p *analysisProject) run() (resultRow, error) {
 		return nil, fmt.Errorf("unknown project %q", p.Name)
 	}
 	switch p.Action {
+	case "compare":
+		return p.compare()
 	case "put", "history", "records", "replay":
 		return p.records()
 	case "index", "clear_index", "lookup":

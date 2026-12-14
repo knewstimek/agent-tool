@@ -16,6 +16,7 @@ import (
 )
 
 const indexSchema = `
+CREATE TABLE IF NOT EXISTS chunks(member INTEGER,start INTEGER,digest TEXT,PRIMARY KEY(member,start));
 CREATE TABLE IF NOT EXISTS index_state(member INTEGER PRIMARY KEY, engine TEXT, symbols TEXT, minlen INTEGER, summary TEXT);
 CREATE TABLE IF NOT EXISTS items(member INTEGER NOT NULL,kind TEXT NOT NULL,key TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(member,kind,key));
 CREATE TABLE IF NOT EXISTS function_cache(project TEXT,engine TEXT,digest TEXT,body TEXT,PRIMARY KEY(project,engine,digest));
@@ -75,7 +76,7 @@ func (p *analysisProject) index() (resultRow, error) {
 			return nil, err
 		}
 		defer tx.Rollback()
-		for _, table := range []string{"items", "index_state"} {
+		for _, table := range []string{"items", "index_state", "chunks"} {
 			if _, err = tx.ExecContext(p.ctx, "DELETE FROM "+table+" WHERE member=?", m.ID); err != nil {
 				return nil, err
 			}
@@ -128,7 +129,7 @@ func (p *analysisProject) ensureIndex(m projectMember) (resultRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	engine := "p1:" + toolIdentity()
+	engine := "p2:" + toolIdentity()
 	minlen := p.MinLength
 	if minlen == 0 {
 		minlen = 4
@@ -176,7 +177,10 @@ func (p *analysisProject) ensureIndex(m projectMember) (resultRow, error) {
 		if _, err = tx.ExecContext(p.ctx, "DELETE FROM items WHERE member=? AND kind='string'", m.ID); err != nil {
 			return nil, err
 		}
-		if err = indexProjectStrings(m.Path, minlen, put); err != nil {
+		if _, err = tx.ExecContext(p.ctx, "DELETE FROM chunks WHERE member=?", m.ID); err != nil {
+			return nil, err
+		}
+		if err = p.indexProjectStrings(tx, m, engine, minlen, put); err != nil {
 			return nil, err
 		}
 	}
@@ -185,6 +189,9 @@ func (p *analysisProject) ensureIndex(m projectMember) (resultRow, error) {
 			return nil, err
 		}
 		if err = p.indexCode(tx, m, pdb, engine, put); err != nil {
+			return nil, err
+		}
+		if err = p.resolveDependencies(tx, m, engine); err != nil {
 			return nil, err
 		}
 	}
@@ -223,8 +230,8 @@ func (p *analysisProject) ensureIndex(m projectMember) (resultRow, error) {
 
 type projectPut func(kind, key string, value any) error
 
-func indexProjectStrings(path string, minLen int, put projectPut) error {
-	file, err := os.Open(path)
+func (p *analysisProject) indexProjectStrings(tx *sql.Tx, m projectMember, engine string, minLen int, put projectPut) error {
+	file, err := os.Open(m.Path)
 	if err != nil {
 		return err
 	}
@@ -242,7 +249,40 @@ func indexProjectStrings(path string, minLen int, put projectPut) error {
 		return nil
 	}
 	for {
-		n, err := file.Read(buf)
+		if err := p.ctx.Err(); err != nil {
+			return err
+		}
+		n, err := io.ReadFull(file, buf)
+		if err == io.ErrUnexpectedEOF {
+			err = io.EOF
+		}
+		if n > 0 && start == offset && (buf[n-1] < 32 || buf[n-1] > 126) {
+			hash := functionDigest("ascii", buf[:n])
+			if _, e := tx.ExecContext(p.ctx, "INSERT INTO chunks VALUES(?,?,?)", m.ID, offset, hash); e != nil {
+				return e
+			}
+			if m.Parent != 0 && !p.Rebuild {
+				var hit int
+				e := tx.QueryRowContext(p.ctx, "SELECT 1 FROM chunks JOIN index_state USING(member) WHERE member=? AND start=? AND digest=? AND engine=? AND minlen=?", m.Parent, offset, hash, engine, minLen).Scan(&hit)
+				if e != nil && e != sql.ErrNoRows {
+					return e
+				}
+				if hit == 1 {
+					_, e = tx.ExecContext(p.ctx, "INSERT INTO items SELECT ?,kind,key,body FROM items WHERE member=? AND kind='string' AND key>=? AND key<?", m.ID, m.Parent, fmt.Sprintf("%016x", offset), fmt.Sprintf("%016x", offset+int64(n)))
+					if e != nil {
+						return e
+					}
+					restored, _ := p.metrics["reused_string_bytes"].(int)
+					p.metrics["reused_string_bytes"] = restored + n
+					offset += int64(n)
+					start = offset
+					if err == io.EOF {
+						return nil
+					}
+					continue
+				}
+			}
+		}
 		for _, c := range buf[:n] {
 			if c >= 32 && c <= 126 {
 				if len(text) < 4096 {
