@@ -47,6 +47,7 @@ var compactOperationShapes = map[string]map[string]operationShape{
 			required: []string{"operation", "file_path"},
 		},
 		"pe_read":      {fields: []string{"operation", "file_path", "reads", "max_results"}, required: []string{"operation", "file_path"}},
+		"project":      {fields: []string{"operation", "project", "file_path", "annotations_path", "max_results", "result_offset", "max_output_chars"}, required: []string{"operation", "project"}},
 		"result_store": {fields: []string{"operation", "file_path", "file_path_b", "reads", "result_id", "store", "result_offset", "max_results", "max_output_chars"}, required: []string{"operation", "file_path", "store"}},
 		"identify":     fileOnlyAnalyzeShape(),
 		"pe_info": {
@@ -159,7 +160,7 @@ func compactInputSchema(encoded []byte, tool, operation string) ([]byte, error) 
 	result := map[string]any{"type": "object"}
 	filtered := make(map[string]any)
 	if hasShape {
-		if tool == "analyze" && operation != "result_store" {
+		if tool == "analyze" && operation != "project" && operation != "result_store" {
 			filtered["output_format"] = properties["output_format"]
 			if !strings.HasPrefix(operation, "annotation_") {
 				for _, key := range []string{"address_format", "result_id", "max_output_chars", "result_offset"} {

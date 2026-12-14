@@ -6,7 +6,7 @@ the numbers below still match HEAD.
 
 ## v1.1.8 binary analysis projects
 
-Stages 1–12 are complete for development. Start the next Goal at stage 13 of the [v1.1.8 plan (Korean)](docs/plans/v1.1.8.ko.md). Stages 13–19 cover project recovery, indexing, knowledge and types, version tracking, batch queries and compatibility. Natural-language evaluation and release remain separate.
+Stages 1–13 are complete. Continue at stage 14 of the [v1.1.8 plan (Korean)](docs/plans/v1.1.8.ko.md). Natural-language evaluation and release remain separate.
 
 ## CodeGraph accuracy phase 2
 

@@ -21,7 +21,7 @@ const (
 
 // AnalyzeInput defines parameters for the static binary analysis tool.
 type AnalyzeInput struct {
-	Operation string `json:"operation" jsonschema:"Operation: disassemble, instruction_search, dataflow_search, ret_search, result_store, identify, pe_info, pe_read, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest,required"`
+	Operation string `json:"operation" jsonschema:"Operation: disassemble, instruction_search, dataflow_search, ret_search, project, result_store, identify, pe_info, pe_read, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest,required"`
 	FilePath  string `json:"file_path,omitempty" jsonschema:"Binary file path,required"`
 	Path      string `json:"path,omitempty" jsonschema:"Alias for file_path"`
 
@@ -52,11 +52,12 @@ type AnalyzeInput struct {
 	MaxResults int    `json:"max_results,omitempty" jsonschema:"Maximum results. annotation_list: Default 50, Max 200. strings: Default 500, Max 2000. pe_info imports: Default 500, Max 100000"`
 	Encoding   string `json:"encoding,omitempty" jsonschema:"strings: ascii (default) or comma-separated charsets. See analyze/strings."`
 
-	Store         *StoreOptions  `json:"store,omitempty" jsonschema:"result_store: list, name, save, load, delete or export."`
-	PEOptions     []string       `json:"pe_options,omitempty" jsonschema:"pe_info or bin_diff: structured PE tables. See analyze/pe_tables."`
-	SearchOptions *SearchOptions `json:"search_options,omitempty" jsonschema:"JSON search window for pattern_search or strings."`
-	ResultOptions *ResultOptions `json:"result_options,omitempty" jsonschema:"Query JSON rows. See analyze/result_options."`
-	Reads         []PERead       `json:"reads,omitempty" jsonschema:"pe_read: 1-64 typed reads. See analyze/pe_read."`
+	Project       *ProjectOptions `json:"project,omitempty" jsonschema:"operation=project. See analyze/project."`
+	Store         *StoreOptions   `json:"store,omitempty" jsonschema:"result_store: list, name, save, load, delete or export."`
+	PEOptions     []string        `json:"pe_options,omitempty" jsonschema:"pe_info or bin_diff: structured PE tables. See analyze/pe_tables."`
+	SearchOptions *SearchOptions  `json:"search_options,omitempty" jsonschema:"JSON search window for pattern_search or strings."`
+	ResultOptions *ResultOptions  `json:"result_options,omitempty" jsonschema:"Query JSON rows. See analyze/result_options."`
+	Reads         []PERead        `json:"reads,omitempty" jsonschema:"pe_read: 1-64 typed reads. See analyze/pe_read."`
 
 	// hexdump parameters
 	Length int `json:"length,omitempty" jsonschema:"Number of bytes for hexdump. Default: 256, Max: 4096"`
@@ -142,6 +143,7 @@ var validOperations = map[string]bool{
 	"instruction_search": true,
 	"dataflow_search":    true,
 	"ret_search":         true,
+	"project":            true,
 	"result_store":       true,
 	"identify":           true,
 	"pe_info":            true,
@@ -186,12 +188,15 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input AnalyzeInput) (
 
 func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input AnalyzeInput) (*mcp.CallToolResult, AnalyzeOutput, error) {
 	op := strings.ToLower(strings.TrimSpace(input.Operation))
-	allOps := "disassemble, instruction_search, dataflow_search, ret_search, result_store, identify, pe_info, pe_read, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest"
+	allOps := "disassemble, instruction_search, dataflow_search, ret_search, project, result_store, identify, pe_info, pe_read, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest"
 	if op == "" {
 		return errorResult("operation is required (" + allOps + ")")
 	}
 	if !validOperations[op] {
 		return errorResult(fmt.Sprintf("unknown operation: %s (available: %s)", op, allOps))
+	}
+	if (input.Project != nil) != (op == "project") {
+		return errorResult("project requires operation=project")
 	}
 	if (input.Store != nil) != (op == "result_store") {
 		return errorResult("store requires operation=result_store and an action")
@@ -226,6 +231,9 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 		}
 	}
 
+	if op == "project" {
+		return handleProject(ctx, req, input)
+	}
 	if input.FilePath == "" {
 		input.FilePath = input.Path
 	}
