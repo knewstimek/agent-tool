@@ -1,3 +1,4 @@
+# Prepare release notes using docs/releases/README.md before dispatching.
 [CmdletBinding()]
 param(
     [ValidatePattern('^v?\d+\.\d+\.\d+$')]
