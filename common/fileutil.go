@@ -307,7 +307,7 @@ func readFileWithEncoding(path string, hintCharset string, includeHash bool) (st
 	}
 
 	// Decode to UTF-8 if a different encoding
-	enc, err := ianaindex.IANA.Encoding(info.Charset)
+	enc, err := LookupCharset(info.Charset)
 	if err != nil || enc == nil {
 		return "", info, fmt.Errorf("unsupported encoding: %s", info.Charset)
 	}
@@ -390,7 +390,7 @@ func WriteFileWithEncoding(path string, content string, info EncodingInfo) error
 	} else if info.Charset == "UTF-8" || info.Charset == "" {
 		data = []byte(content)
 	} else {
-		enc, err := ianaindex.IANA.Encoding(info.Charset)
+		enc, err := LookupCharset(info.Charset)
 		if err != nil || enc == nil {
 			return fmt.Errorf("unsupported encoding: %s", info.Charset)
 		} else {
@@ -545,6 +545,10 @@ func NormalizeLineEndings(content, target string) string {
 	return content
 }
 
+func LookupCharset(name string) (encoding.Encoding, error) {
+	return ianaindex.IANA.Encoding(normalizeCharsetName(name))
+}
+
 // normalizeCharsetName normalizes .editorconfig charset values to IANA names.
 func normalizeCharsetName(name string) string {
 	lower := strings.ToLower(strings.TrimSpace(name))
@@ -555,7 +559,9 @@ func normalizeCharsetName(name string) string {
 		return "UTF-8" // BOM is handled separately
 	case "euc-kr", "euckr", "cp949", "windows-949", "uhc":
 		return "EUC-KR"
-	case "shift_jis", "shift-jis", "shiftjis", "sjis":
+	case "cp950", "big5", "big-5":
+		return "Big5"
+	case "cp932", "shift_jis", "shift-jis", "shiftjis", "sjis":
 		return "Shift_JIS"
 	// chardet uses GB-18030; ianaindex requires GB18030. Keep GBK distinct
 	// because this normalization also selects the encoder when writing.

@@ -50,7 +50,7 @@ type AnalyzeInput struct {
 	// strings parameters
 	MinLength  int    `json:"min_length,omitempty" jsonschema:"Minimum string length for strings operation. Default: 4"`
 	MaxResults int    `json:"max_results,omitempty" jsonschema:"Maximum results. annotation_list: Default 50, Max 200. strings: Default 500, Max 2000. pe_info imports: Default 500, Max 100000"`
-	Encoding   string `json:"encoding,omitempty" jsonschema:"strings: ascii (default), utf8 or utf16le"`
+	Encoding   string `json:"encoding,omitempty" jsonschema:"strings: ascii (default) or comma-separated charsets. See analyze/strings."`
 
 	PEOptions     []string       `json:"pe_options,omitempty" jsonschema:"pe_info or bin_diff: structured PE tables. See analyze/pe_tables."`
 	SearchOptions *SearchOptions `json:"search_options,omitempty" jsonschema:"JSON search window for pattern_search or strings."`
@@ -283,6 +283,9 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 
 	if (input.PEOptions != nil || input.SearchOptions != nil || input.ResultOptions != nil) && input.OutputFormat != "" && !strings.EqualFold(strings.TrimSpace(input.OutputFormat), "json") {
 		return errorResult("use JSON output for structured options")
+	}
+	if op == "strings" && extendedStrings(input.Encoding, input.SearchOptions) && input.OutputFormat == "" {
+		input.OutputFormat = "json"
 	}
 	if input.PEOptions != nil {
 		if op != "pe_info" && op != "bin_diff" || input.RVA != "" || input.Section != "" {

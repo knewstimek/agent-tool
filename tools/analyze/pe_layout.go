@@ -12,13 +12,15 @@ import (
 const maxPEReadSpan = 1 << 20
 
 type PEReadField struct {
-	Name   string `json:"name" jsonschema:"Dotted names create nested objects."`
-	Type   string `json:"type" jsonschema:"Numeric type, bytes, utf8 or utf16le."`
-	Offset *int   `json:"offset,omitempty" jsonschema:"Byte offset from record start. Default follows the furthest field end."`
-	Length int    `json:"length,omitempty" jsonschema:"Byte width for bytes or text."`
+	Name     string `json:"name" jsonschema:"Dotted names create nested objects."`
+	Type     string `json:"type" jsonschema:"Numeric type, bytes, utf8, utf16le or text."`
+	Encoding string `json:"encoding,omitempty" jsonschema:"Required for text. See analyze/strings."`
+	Offset   *int   `json:"offset,omitempty" jsonschema:"Byte offset from record start. Default follows the furthest field end."`
+	Length   int    `json:"length,omitempty" jsonschema:"Byte width for bytes or text."`
 }
 
 type peColumn struct {
+	codec      *binaryCharset
 	path       []string
 	kind       string
 	start, end int
@@ -79,7 +81,20 @@ func compilePERecord(q PERead, layouts map[string]peRecord) (peRecord, error) {
 			types = append(types, col.kind)
 		}
 		width := widths[col.kind]
+		if field.Encoding != "" && col.kind != "text" {
+			return rec, fmt.Errorf("encoding requires text")
+		}
 		switch col.kind {
+		case "text":
+			codec, err := newBinaryCharset(field.Encoding)
+			if err != nil {
+				return rec, err
+			}
+			width = field.Length
+			if width < 1 || width > 4096 || width%codec.unit != 0 {
+				return rec, fmt.Errorf("text length must be 1-4096 bytes aligned to %d", codec.unit)
+			}
+			col.codec = codec
 		case "bytes", "utf8", "utf16le":
 			width = field.Length
 			if width < 1 || width > 4096 || col.kind == "utf16le" && width%2 != 0 {
@@ -117,6 +132,8 @@ func compilePERecord(q PERead, layouts map[string]peRecord) (peRecord, error) {
 func (c peColumn) value(b []byte) any {
 	b = b[c.start:c.end]
 	switch c.kind {
+	case "text":
+		return c.codec.decode(b, true)
 	case "bytes":
 		return hex.EncodeToString(b)
 	case "utf8":

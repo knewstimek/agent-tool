@@ -11,12 +11,15 @@ import (
 )
 
 type SearchOptions struct {
-	Regex  bool   `json:"regex,omitempty" jsonschema:"Interpret pattern as a byte regex."`
-	Offset *int64 `json:"offset,omitempty"`
-	RVA    string `json:"rva,omitempty"`
-	VA     string `json:"va,omitempty"`
-	Length int    `json:"length,omitempty" jsonschema:"Bytes from start, up to 16 MiB."`
-	Mapped bool   `json:"mapped,omitempty" jsonschema:"Search a named PE section including its virtual tail."`
+	Scripts []string `json:"scripts,omitempty" jsonschema:"strings: any of Hangul, Han, Kana or a Unicode script."`
+	Unique  bool     `json:"unique,omitempty" jsonschema:"strings: keep first occurrence per decoded text."`
+	Clean   bool     `json:"clean,omitempty" jsonschema:"strings: require letters or digits and suppress damaged runs."`
+	Regex   bool     `json:"regex,omitempty" jsonschema:"Interpret pattern as a byte regex."`
+	Offset  *int64   `json:"offset,omitempty"`
+	RVA     string   `json:"rva,omitempty"`
+	VA      string   `json:"va,omitempty"`
+	Length  int      `json:"length,omitempty" jsonschema:"Bytes from start, up to 16 MiB."`
+	Mapped  bool     `json:"mapped,omitempty" jsonschema:"Search a named PE section including its virtual tail."`
 }
 type searchWindow struct {
 	data   []byte

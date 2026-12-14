@@ -499,7 +499,8 @@ Read little-endian records by PE address or raw file offset.
   Or give fields with name and type. Dots nest JSON keys. Field offset is
   relative to the record, defaulting to the furthest field end. For bytes
   (hex output), utf8 or utf16le set length in bytes (1-4096, even for
-  utf16le). Text ends at NUL. stride defaults to record size. Reuse a
+  utf16le). For other charsets use {"name":"title","type":"text",
+  "encoding":"cp949","length":32}. See strings. Text ends at NUL. stride defaults to record size. Reuse a
   layout by name in later reads without fields, types or stride.
   count defaults to 1. Limit 4096 values and 1 MiB including gaps. nonzero skips
   records whose bytes are all zero. Virtual section tails read as zero.
@@ -582,7 +583,16 @@ Extract printable strings with file offsets, PE VAs and an optional regex filter
     max_output_chars / result_offset: character pages within max_results
     min_length: minimum string length (default 4)
     max_results: default 500, max 2000
-    encoding: ascii (default), utf8 or utf16le aligned at the window start
+    encoding: ascii (default), utf8, utf16le/be, utf32le/be, cp949 (euc-kr,
+      uhc), shift_jis (cp932), euc-jp, gbk (gb2312), gb18030, big5 (cp950),
+      windows-1250/1251/1252/1258/874, iso-8859-1 or koi8-r. Aliases use
+      the same decoder and may accept extensions. Wide text starts aligned
+      at the window start. For multiple candidates, try encoding="utf8,cp949"
+      with search_options={"scripts":["Hangul","Kana"],"clean":true,"unique":true}.
+      scripts accepts any listed script. clean requires letters or digits and
+      rejects runs ending in bad bytes. unique keeps the first decoded value.
+      Extended searches default to JSON. Equal spans and text share candidates.
+      estimated means multiple charsets were tried. Check evidence and bytes.
     JSON includes encoding, chars and byte_length. Use search_options for
     the windows described under pattern_search. For frequencies, see
     result_options. With either option collection is capped at 2000 runs.

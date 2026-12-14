@@ -6,7 +6,7 @@ the numbers below still match HEAD.
 
 ## v1.1.8 PE analysis and result reuse
 
-Stages 1–6 are complete. Start with multilingual string analysis in stage 7 of the [v1.1.8 plan (Korean)](docs/plans/v1.1.8.ko.md). Stages 8–12 cover resources, calculations, joins, persistence and skill evaluation.
+Stages 1–7 are complete. Continue with stage 8 of the [v1.1.8 plan (Korean)](docs/plans/v1.1.8.ko.md).
 
 ## CodeGraph accuracy phase 2
 

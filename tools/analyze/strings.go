@@ -114,8 +114,8 @@ func opStrings(input AnalyzeInput) (string, error) {
 		enc = "ascii"
 	}
 
-	if enc != "ascii" && enc != "utf8" && enc != "utf-8" && enc != "utf16le" {
-		return "", fmt.Errorf("unsupported encoding: %s (use ascii, utf8 or utf16le)", enc)
+	if extendedStrings(enc, input.SearchOptions) {
+		return scanCharsets(input, w, data, enc, minLen, maxRes, pattern)
 	}
 	mapper := tryPEMapper(input.FilePath)
 	defer mapper.close()
