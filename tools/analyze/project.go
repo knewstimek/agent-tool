@@ -15,16 +15,19 @@ import (
 )
 
 type ProjectOptions struct {
-	Profile   bool   `json:"profile,omitempty"`
-	Rebuild   bool   `json:"rebuild,omitempty"`
-	MinLength int    `json:"min_length,omitempty"`
-	Symbols   string `json:"symbols,omitempty" jsonschema:"Adjacent PDB by default, path or none."`
-	Name      string `json:"name,omitempty"`
-	Action    string `json:"action"`
-	Member    int64  `json:"member,omitempty"`
-	Parent    int64  `json:"parent,omitempty"`
-	Query     string `json:"query,omitempty"`
-	Kind      string `json:"kind,omitempty"`
+	Key       string         `json:"key,omitempty"`
+	Revision  int            `json:"revision,omitempty"`
+	Record    *ProjectRecord `json:"record,omitempty"`
+	Profile   bool           `json:"profile,omitempty"`
+	Rebuild   bool           `json:"rebuild,omitempty"`
+	MinLength int            `json:"min_length,omitempty"`
+	Symbols   string         `json:"symbols,omitempty" jsonschema:"Adjacent PDB by default, path or none."`
+	Name      string         `json:"name,omitempty"`
+	Action    string         `json:"action"`
+	Member    int64          `json:"member,omitempty"`
+	Parent    int64          `json:"parent,omitempty"`
+	Query     string         `json:"query,omitempty"`
+	Kind      string         `json:"kind,omitempty"`
 }
 type analysisProject struct {
 	metrics resultRow
@@ -42,7 +45,7 @@ type projectMember struct {
 	Parent int64  `json:"parent,omitempty"`
 }
 
-const projectSchema = indexSchema + `
+const projectSchema = recordSchema + indexSchema + `
 CREATE TABLE IF NOT EXISTS projects(name TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS members(id INTEGER PRIMARY KEY, project TEXT NOT NULL, path TEXT NOT NULL, digest TEXT NOT NULL, notes TEXT NOT NULL, parent INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS member_files ON members(project,path,id);
@@ -140,6 +143,8 @@ func (p *analysisProject) run() (resultRow, error) {
 		return nil, fmt.Errorf("unknown project %q", p.Name)
 	}
 	switch p.Action {
+	case "put", "history", "records", "replay":
+		return p.records()
 	case "index", "clear_index", "lookup":
 		return p.index()
 	case "register":
