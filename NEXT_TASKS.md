@@ -4,9 +4,9 @@ This tracked file is the handoff point for work intentionally deferred to a late
 When resuming, inspect the current implementation and measurements rather than assuming
 the numbers below still match HEAD.
 
-## v1.1.8 PE analysis and result reuse
+## v1.1.8 binary analysis projects
 
-Stages 1–11 and the stage 12 skill update are complete. The [v1.1.8 plan (Korean)](docs/plans/v1.1.8.ko.md) tracks the separate natural-language evaluation.
+Stages 1–12 are complete for development. Start the next Goal at stage 13 of the [v1.1.8 plan (Korean)](docs/plans/v1.1.8.ko.md). Stages 13–19 cover project recovery, indexing, knowledge and types, version tracking, batch queries and compatibility. Natural-language evaluation and release remain separate.
 
 ## CodeGraph accuracy phase 2
 
