@@ -6,7 +6,7 @@ the numbers below still match HEAD.
 
 ## v1.1.8 PE analysis and result reuse
 
-See the [development checklist (Korean)](docs/plans/v1.1.8.ko.md) for scope, schema estimates, verification and skill updates.
+Stages 1–6 are complete. See the [summary (Korean)](docs/plans/v1.1.8.ko.md) for release checks and the proposed skill evaluation.
 
 ## CodeGraph accuracy phase 2
 
