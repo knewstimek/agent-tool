@@ -48,14 +48,14 @@ var compactOperationShapes = map[string]map[string]operationShape{
 		},
 		"pe_read": {fields: []string{"operation", "file_path", "reads", "max_results"}, required: []string{"operation", "file_path"}},
 		"pe_info": {
-			fields:   []string{"operation", "file_path", "section", "rva", "result_offset", "max_results", "max_output_chars"},
+			fields:   []string{"operation", "file_path", "section", "pe_options", "rva", "result_offset", "max_results", "max_output_chars"},
 			required: []string{"operation", "file_path"},
 		},
 		"elf_info":       {fields: []string{"operation", "file_path", "section"}, required: []string{"operation", "file_path"}},
 		"macho_info":     {fields: []string{"operation", "file_path", "section"}, required: []string{"operation", "file_path"}},
-		"strings":        {fields: []string{"operation", "file_path", "min_length", "max_results", "encoding", "pattern", "result_offset", "max_output_chars"}, required: []string{"operation", "file_path"}},
+		"strings":        {fields: []string{"operation", "file_path", "min_length", "max_results", "encoding", "pattern", "section", "search_options", "result_offset", "max_output_chars"}, required: []string{"operation", "file_path"}},
 		"hexdump":        {fields: []string{"operation", "file_path", "offset", "va", "length"}, required: []string{"operation", "file_path"}},
-		"pattern_search": {fields: []string{"operation", "file_path", "pattern", "max_results"}, required: []string{"operation", "file_path", "pattern"}},
+		"pattern_search": {fields: []string{"operation", "file_path", "pattern", "max_results", "section", "search_options"}, required: []string{"operation", "file_path", "pattern"}},
 		"entropy":        fileOnlyAnalyzeShape(),
 		"resource_info":  fileOnlyAnalyzeShape(),
 		"imphash":        fileOnlyAnalyzeShape(),
@@ -63,7 +63,7 @@ var compactOperationShapes = map[string]map[string]operationShape{
 		"overlay_detect": fileOnlyAnalyzeShape(),
 		"dwarf_info":     fileOnlyAnalyzeShape(),
 		"vtable_scan":    fileOnlyAnalyzeShape(),
-		"bin_diff":       {fields: []string{"operation", "file_path", "file_path_b", "max_results"}, required: []string{"operation", "file_path", "file_path_b"}},
+		"bin_diff":       {fields: []string{"operation", "file_path", "file_path_b", "pe_options", "max_results"}, required: []string{"operation", "file_path", "file_path_b"}},
 		"xref":           {fields: []string{"operation", "file_path", "target_va", "target_end_va", "target_text", "field", "max_results", "timeout_sec", "pdb_path", "pdb_force"}, required: []string{"operation", "file_path"}},
 		"function_at":    {fields: []string{"operation", "file_path", "va", "count", "pdb_path", "pdb_force"}, required: []string{"operation", "file_path", "va"}},
 		"decompile":      {fields: []string{"operation", "file_path", "va", "timeout_sec", "pdb_path", "pdb_force", "max_output_chars", "result_offset", "annotations_path", "line_numbers", "assume_branches", "noreturn_verify", "il2cpp_signatures"}, required: []string{"operation", "file_path", "va"}},
@@ -162,6 +162,13 @@ func compactInputSchema(encoded []byte, tool, operation string) ([]byte, error) 
 			if !strings.HasPrefix(operation, "annotation_") {
 				for _, key := range []string{"address_format", "result_id", "max_output_chars", "result_offset"} {
 					filtered[key] = properties[key]
+				}
+				if _, ok := properties["result_options"]; ok {
+					desc := "Filter, select, group, sort or combine JSON rows. See analyze/result_options."
+					if operation == "pe_read" {
+						desc += " Use source_rows with from_result."
+					}
+					filtered["result_options"] = map[string]any{"type": "object", "description": desc}
 				}
 				switch operation {
 				case "disassemble", "dataflow_search", "ret_search", "hexdump", "xref", "function_at", "decompile", "call_graph", "follow_ptr", "rtti_dump", "struct_layout":

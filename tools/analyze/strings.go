@@ -3,10 +3,13 @@ package analyze
 import (
 	"agent-tool/common"
 	"debug/pe"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -69,23 +72,36 @@ func opStrings(input AnalyzeInput) (string, error) {
 			return "", fmt.Errorf("invalid strings pattern: %w", err)
 		}
 	}
-	// strings reads entire file into memory -- enforce size limit
-	maxSize := int64(common.GetMaxFileSize())
-	if fi, err := os.Stat(input.FilePath); err == nil && fi.Size() > maxSize {
-		return "", fmt.Errorf("file too large for strings: %d bytes (max %d MB, change with set_config max_file_size_mb)",
-			fi.Size(), maxSize/(1024*1024))
-	}
-	data, err := os.ReadFile(input.FilePath)
-	if err != nil {
-		return "", fmt.Errorf("cannot read file: %w", err)
-	}
+	var w searchWindow
+	var data []byte
+	var err error
+	if input.SearchOptions != nil {
+		w, err = searchBytes(input)
+		if err != nil {
+			return "", err
+		}
+		data = w.data
+	} else {
+		maxSize := int64(common.GetMaxFileSize())
+		if fi, err := os.Stat(input.FilePath); err == nil && fi.Size() > maxSize {
+			return "", fmt.Errorf("file too large for strings: %d bytes (max %d MB, change with set_config max_file_size_mb)",
+				fi.Size(), maxSize/(1024*1024))
+		}
+		data, err = os.ReadFile(input.FilePath)
+		if err != nil {
+			return "", fmt.Errorf("cannot read file: %w", err)
+		}
 
+	}
 	minLen := input.MinLength
 	if minLen <= 0 {
 		minLen = defaultMinLength
 	}
 
 	maxRes := input.MaxResults
+	if input.ResultOptions != nil || input.SearchOptions != nil {
+		maxRes = maxMaxResults
+	}
 	if maxRes <= 0 {
 		maxRes = defaultMaxResults
 	}
@@ -98,8 +114,8 @@ func opStrings(input AnalyzeInput) (string, error) {
 		enc = "ascii"
 	}
 
-	if enc != "ascii" && enc != "utf8" && enc != "utf-8" {
-		return "", fmt.Errorf("unsupported encoding: %s (use ascii or utf8)", enc)
+	if enc != "ascii" && enc != "utf8" && enc != "utf-8" && enc != "utf16le" {
+		return "", fmt.Errorf("unsupported encoding: %s (use ascii, utf8 or utf16le)", enc)
 	}
 	mapper := tryPEMapper(input.FilePath)
 	defer mapper.close()
@@ -133,23 +149,49 @@ func opStrings(input AnalyzeInput) (string, error) {
 	more := false
 	for i := 0; i < len(data); {
 		start, chars := i, 0
-		for i < len(data) {
-			b := data[i]
-			if b >= 0x20 && b <= 0x7e {
-				i++
-			} else if enc != "ascii" {
-				r, n := utf8.DecodeRune(data[i:])
-				if r == utf8.RuneError || !isPrintableRune(r) {
+		var raw []byte
+		if enc == "utf16le" {
+			for i+1 < len(data) {
+				r := rune(binary.LittleEndian.Uint16(data[i:]))
+				size := 2
+				if utf16.IsSurrogate(r) && i+3 < len(data) {
+					r = utf16.DecodeRune(r, rune(binary.LittleEndian.Uint16(data[i+2:])))
+					size = 4
+				}
+				if r == utf8.RuneError || !unicode.IsPrint(r) {
 					break
 				}
-				i += n
-			} else {
-				break
+				raw = utf8.AppendRune(raw, r)
+				i += size
+				chars++
 			}
-			chars++
+		} else {
+			for i < len(data) {
+				b := data[i]
+				if b >= 0x20 && b <= 0x7e {
+					i++
+				} else if enc != "ascii" {
+					r, n := utf8.DecodeRune(data[i:])
+					if r == utf8.RuneError || !isPrintableRune(r) {
+						break
+					}
+					i += n
+				} else {
+					break
+				}
+				chars++
+			}
+			raw = data[start:i]
 		}
-		raw := data[start:i]
+		byteLength := i - start
 		i++
+		if enc == "utf16le" {
+			i++
+		}
+		relative := start
+		if !w.mapped {
+			start += int(w.start)
+		}
 		if chars < minLen || (pattern != nil && !pattern.Match(raw)) {
 			continue
 		}
@@ -161,9 +203,14 @@ func opStrings(input AnalyzeInput) (string, error) {
 			if len(raw) > maxViewBytes {
 				return "", fmt.Errorf("string is too large for JSON; narrow pattern or use text output")
 			}
-			rec := resultRow{"offset": start}
-			if va, err := parseHexAddr(mapper.toVA(start)); err == nil {
-				v.address(rec, "", va)
+			rec := resultRow{"encoding": enc, "chars": chars, "byte_length": byteLength}
+			if w.mapped {
+				v.address(rec, "", w.start+uint64(relative))
+			} else {
+				rec["offset"] = start
+				if va, err := parseHexAddr(mapper.toVA(start)); err == nil {
+					v.address(rec, "", va)
+				}
 			}
 			v.addText(rec, "value", string(raw))
 			if v.err != nil {

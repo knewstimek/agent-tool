@@ -25,6 +25,8 @@ type analysisView struct {
 	rows           []json.RawMessage
 	refs           []rowRef
 	size           int
+	queried        bool
+	matched        int
 	partial        bool
 	native         bool
 	err            error
@@ -125,6 +127,11 @@ func (v *analysisView) add(row resultRow) {
 	ref := rowRef{addr: v.addressOf(row, ""), entry: v.addressOf(row, "function_")}
 	if offset, ok := row["offset"]; ok && ref.addr == "" {
 		switch n := offset.(type) {
+		case json.Number:
+			off, err := n.Int64()
+			ref.fileOffset, ref.raw = int(off), err == nil && off >= 0 && int64(int(off)) == off
+		case uint32:
+			ref.fileOffset, ref.raw = int(n), int(n) >= 0
 		case int:
 			ref.fileOffset, ref.raw = n, n >= 0
 		case int64:
@@ -146,6 +153,9 @@ func (v *analysisView) finish(text string, in AnalyzeInput) error {
 	if v.err != nil {
 		return v.err
 	}
+	if err := v.transform(in); err != nil {
+		return err
+	}
 	if v.identity == "" || fileIdentity(in.FilePath) != v.identity || v.second != "" && fileIdentity(v.second) != v.secondIdentity {
 		return fmt.Errorf("file changed during analysis; retry")
 	}
@@ -164,6 +174,7 @@ type analysisPage struct {
 	ImageBase string            `json:"image_base,omitempty"`
 	Offset    int               `json:"offset"`
 	Total     int               `json:"total"`
+	Matched   *int              `json:"matched,omitempty"`
 	Next      int               `json:"next_offset,omitempty"`
 	Partial   bool              `json:"partial,omitempty"`
 	Rows      []json.RawMessage `json:"rows"`
@@ -174,6 +185,18 @@ func (v *analysisView) respond(in AnalyzeInput) (*mcp.CallToolResult, AnalyzeOut
 	page := analysisPage{Operation: v.op, ID: v.id, Offset: start, Total: len(v.rows), Partial: v.partial, Rows: []json.RawMessage{}}
 	if v.mapped {
 		page.ImageBase = fmt.Sprintf("%#x", v.base)
+	}
+	if v.queried {
+		page.Matched = &v.matched
+	}
+	if in.ResultOptions != nil {
+		if in.ResultOptions.Summary {
+			data, _ := json.Marshal(page)
+			if len(data) > in.MaxOutputChars {
+				return errorResult("increase max_output_chars for JSON metadata")
+			}
+			return successResult(string(data))
+		}
 	}
 	if start < len(v.rows) {
 		page.Next = len(v.rows)

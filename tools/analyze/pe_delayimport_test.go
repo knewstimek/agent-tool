@@ -61,10 +61,9 @@ func syntheticPE(machine uint16, dirIndex int, dirSize uint32, fill func(sec []b
 
 // delayImportPE is an image whose only data directory is a delay-load
 // directory: delay.dll importing DelayFn by name and ordinal 7.
-func delayImportPE(t *testing.T) *pe.File {
-	t.Helper()
+func delayImportBytes() []byte {
 	le := binary.LittleEndian
-	img := syntheticPE(0x8664, 13, 2*32, func(sec []byte) {
+	return syntheticPE(0x8664, 13, 2*32, func(sec []byte) {
 		// ImgDelayDescr: attributes (RVA form), DLL name, module handle, IAT,
 		// import name table. The next descriptor stays zero and ends the list.
 		le.PutUint32(sec[0:], 1)
@@ -81,7 +80,10 @@ func delayImportPE(t *testing.T) *pe.File {
 		le.PutUint64(sec[0x180:], synthImageBase+0x2000)
 		le.PutUint64(sec[0x188:], synthImageBase+0x2010)
 	})
-	f, err := pe.NewFile(bytes.NewReader(img))
+}
+func delayImportPE(t *testing.T) *pe.File {
+	t.Helper()
+	f, err := pe.NewFile(bytes.NewReader(delayImportBytes()))
 	if err != nil {
 		t.Fatalf("synthetic PE does not parse: %v", err)
 	}

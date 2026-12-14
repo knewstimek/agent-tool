@@ -71,7 +71,20 @@ func prepareAnalysis(in *AnalyzeInput, op string, owner *mcp.ServerSession) (*an
 		if err != nil {
 			return nil, err
 		}
-		if err := source.use(in, op); err != nil {
+		if in.ResultOptions != nil && len(in.ResultOptions.SourceRows) > 0 {
+			if format != "json" || len(in.Reads) != 1 || in.Reads[0].VA != "" || in.Reads[0].RVA != "" || in.Reads[0].Offset != nil || in.VA != "" || in.RVA != "" || in.Offset != 0 {
+				return nil, fmt.Errorf("source_rows requires one address-free reads template")
+			}
+			ids, err := sourceIndices(in.ResultOptions.SourceRows, len(source.refs))
+			if err != nil {
+				return nil, err
+			}
+			if len(ids) > 64 {
+				return nil, fmt.Errorf("at most 64 source rows")
+			}
+			in.sourceView = source
+			in.sourceIDs = ids
+		} else if err := source.use(in, op); err != nil {
 			return nil, err
 		}
 	} else if in.ResultIndex != 0 {

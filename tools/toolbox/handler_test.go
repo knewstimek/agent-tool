@@ -219,6 +219,10 @@ func TestCompactDescribeSupportsFrequentDeferredOperations(t *testing.T) {
 	}{
 		{tool: "copy", operation: "copy", want: []string{`"source"`, `"destination"`, `"overwrite"`, `"required":["source","destination"]`}, unwanted: []string{`"src"`, `"dst"`}},
 		{tool: "mysql", operation: "query", want: []string{`"host"`, `"user"`, `"query"`, `"max_rows"`, `"required":["host","user","query"]`}},
+		{tool: "analyze", operation: "pe_info", want: []string{`"pe_options"`, `"result_options"`}, unwanted: []string{`"search_options"`}},
+		{tool: "analyze", operation: "pe_read", want: []string{`source_rows`, `"stride"`, `analyze/result_options`}},
+		{tool: "analyze", operation: "bin_diff", want: []string{`"pe_options"`, `"file_path_b"`}},
+		{tool: "analyze", operation: "pattern_search", want: []string{`"search_options"`, `"regex"`, `"section"`}},
 		{tool: "analyze", operation: "strings", want: []string{`"pattern"`, `"encoding"`, `"max_output_chars"`, `"result_offset"`}, unwanted: []string{`"function_summary"`}},
 		{tool: "analyze", operation: "disassemble", want: []string{`"operation"`, `"const":"disassemble"`, `Fixed operation: disassemble`, `"file_path"`, `"va"`, `"rva"`, `"ranges"`, `"include"`, `"stop_at_ret"`, `"output_format"`, `"from_result"`, `"result_id"`, `"address_format"`}, unwanted: []string{`"pattern"`, `"file_path_b"`, `"target_va"`}},
 		{tool: "analyze", operation: "annotation_set", want: []string{`"annotation_kind"`, `"annotations_path"`, `"comment"`, `"rva"`, `"code_hash"`, `"line"`, `"annotation_patch"`, `"expected_revision"`, `"evidence"`, `"anchor_text"`, `"provenance"`}, unwanted: []string{`"mnemonic"`, `"file_path_b"`}},

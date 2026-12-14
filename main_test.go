@@ -63,6 +63,45 @@ func connectTestServer(t *testing.T, server *mcp.Server) *mcp.ClientSession {
 	return peer
 }
 
+func TestAnalysisSkillCalls(t *testing.T) {
+	doc, err := os.ReadFile("skills/agent-tool-reversing/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := filepath.Abs("tools/analyze/testdata/pdb/fixture_x64.exe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer := fullSession(t)
+	seen := map[string]bool{}
+	for line := range strings.SplitSeq(string(doc), "\n") {
+		if !strings.HasPrefix(line, "    {\"operation\"") {
+			continue
+		}
+		var args map[string]any
+		if err := json.Unmarshal([]byte(line), &args); err != nil {
+			t.Fatal(err)
+		}
+		args["file_path"] = path
+		res, err := peer.CallTool(t.Context(), &mcp.CallToolParams{Name: "analyze", Arguments: args})
+		if err != nil || res.IsError {
+			t.Fatalf("%s: %v %v", args["operation"], err, res)
+		}
+		var page struct {
+			Total int
+			Rows  []map[string]any
+		}
+		if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &page); err != nil || page.Total == 0 || len(page.Rows) == 0 {
+			t.Fatalf("%s: no JSON rows (%v)", args["operation"], err)
+		}
+		seen[args["operation"].(string)] = true
+	}
+	for _, op := range []string{"pe_info", "pe_read", "pattern_search", "strings"} {
+		if !seen[op] {
+			t.Errorf("no skill example for %s", op)
+		}
+	}
+}
 func TestAnalyzeResultReuseMCP(t *testing.T) {
 	path, err := filepath.Abs("tools/analyze/testdata/pdb/fixture_x64.exe")
 	if err != nil {
@@ -84,6 +123,22 @@ func TestAnalyzeResultReuseMCP(t *testing.T) {
 			t.Fatal(err)
 		}
 		return page
+	}
+	tables := call(peer, map[string]any{"operation": "pe_info", "pe_options": []string{"directories"}, "max_results": 1}, false)
+	if tables["total"] != float64(16) {
+		t.Fatal(tables)
+	}
+	grouped := call(peer, map[string]any{"operation": "pe_info", "result_id": tables["result_id"], "result_options": map[string]any{"filter": []any{map[string]any{"field": "size", "op": "ge", "value": "0"}}, "aggregate": []string{"count"}}}, false)
+	if grouped["rows"].([]any)[0].(map[string]any)["count"] != float64(16) {
+		t.Fatal(grouped)
+	}
+	hits := call(peer, map[string]any{"operation": "pattern_search", "pattern": "M(Z)", "search_options": map[string]any{"regex": true, "offset": 0, "length": 2}, "result_options": map[string]any{"summary": true}}, false)
+	if hits["total"] != float64(1) || len(hits["rows"].([]any)) != 0 {
+		t.Fatal(hits)
+	}
+	raw := call(peer, map[string]any{"operation": "pe_read", "from_result": hits["result_id"], "reads": []any{map[string]any{"types": "u16"}}, "result_options": map[string]any{"source_rows": []string{"0"}}}, false)
+	if raw["rows"].([]any)[0].(map[string]any)["values"].([]any)[0] != float64(0x5a4d) {
+		t.Fatal(raw)
 	}
 	batch := call(peer, map[string]any{"operation": "pe_read", "output_format": "json",
 		"reads": []map[string]any{{"rva": "0", "types": "u16"}, {"offset": 0, "fields": []map[string]any{{"name": "signature", "type": "bytes", "length": 2}}}}}, false)

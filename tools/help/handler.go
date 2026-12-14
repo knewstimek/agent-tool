@@ -529,7 +529,7 @@ Stepping waits for a stop or timeout. Use status for pending events and topic="d
 
 ## analyze
 Static binary analysis of PE/ELF/Mach-O files: decompile to C, disassemble, xref, call graph, headers, strings, user annotations.
-Per-operation guide: topic="analyze" (index), then topic="analyze/<operation>".
+Use topic="analyze/<operation>" for one guide. Use "analyze" to find an operation.
 
 ## set_config
 Change agent-tool runtime configuration.

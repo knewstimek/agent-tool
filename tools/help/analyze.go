@@ -155,7 +155,7 @@ Choose JSON rows, page a saved result or use its addresses in another analysis.
   set to next_offset. No next_offset means the last page. max_results and
   max_output_chars limit the page; some operations also limit collection.
   Raise max_output_chars if one row cannot fit. A result_id replays saved
-  rows. Omit it to change filters or see changes to annotations. Results
+  rows. Add result_options to query them. Omit the ID to rerun. Results
   expire on idle or eviction. Rerun the original query if unavailable.
 
   from_result starts a new analysis in the same session on the same file.
@@ -170,6 +170,40 @@ Choose JSON rows, page a saved result or use its addresses in another analysis.
   Operand text and report text keep their original notation. The same
   address conventions apply to all calls that accept va, including rva
   lists for decompile and ret_search.
+
+  For filtering, sorting, sets or summaries see result_options.
+
+## result_options
+Filter, group and sort JSON rows or query saved rows without rerunning.
+  analyze(operation="strings", file_path="sample.exe",
+          result_options={"group_by":["value"],"aggregate":["count"],
+                          "sort":["-count"],"top":10})
+  analyze(operation="pe_read", file_path="sample.exe", result_id="<id>",
+          result_options={"filter":[{"field":"values.price","op":"ge","value":"10"}],
+                          "select":["rva","values.price"]})
+
+  result_options returns JSON. Use the original operation, file and result_id
+  to create a new ID from all saved pages. Page the new ID without options.
+  summary=true saves the rows and returns metadata only. Check partial for
+  incomplete input. matched counts filtered rows before distinct, grouping
+  and top. total counts final rows. Use next_offset for the next page.
+
+  Order of operations:
+    rows: zero-based source indices and inclusive ranges like ["4","0-2"].
+    set: union, intersection or difference with other="<result_id>" from
+      the same session, files and address format. keys selects comparison
+      fields (default whole row). First occurrence wins in left then right order.
+    filter: all conditions must match (any=true for OR). Use string values
+      with eq ne lt le gt ge contains. Missing fields fail except for missing.
+      exists and missing omit value. Use dots for objects and array indices
+      like values.0. Numeric strings compare as numbers.
+    distinct: keep first per field list.
+    group_by: field list. aggregate: ["count","sum:size","min:size","max:size"].
+      Without grouping, aggregate across all rows. Count includes every row.
+      Other aggregates skip missing/null. Sums return decimal strings.
+    sort: stable field list, - prefix descending. top limits rows. select
+      returns only named fields with literal path keys. Keep addresses to reuse.
+  Limit 64 field options combined. See pe_read for source_rows.
 
 ## disassemble
 Disassemble x86 or ARM at a VA or file offset. Use ranges for filtered x86 listings with preceding context.
@@ -472,12 +506,38 @@ Read little-endian records by PE address or raw file offset.
   JSON read and index are zero-based. values is an array for types or an
   object for fields. Raw reads return offset instead of va/rva.
   64-bit integers and nonfinite floats are strings. See results for paging.
+  With from_result and one address-free read, use result_options={"source_rows":
+  ["0","3-5"]} instead of result_index to apply it to up to 64 mapped or
+  file-offset rows. Each reports source_index and values, skipped or error.
+  A failed read sets partial. For other operations, use rows on a saved
+  result to select a subset first, then from_result with the new ID.
+
+## pe_tables
+Select structured PE tables or compare matching rows between files.
+  analyze(operation="pe_info", file_path="sample.exe",
+          pe_options=["coff","optional","directories"], max_results=20)
+  analyze(operation="bin_diff", file_path="old.exe", file_path_b="new.exe",
+          pe_options=["sections","imports","exports","resources"])
+
+  pe_options implies JSON. Choose all or any of dos, coff, optional,
+  sections, directories, imports, delay, iat, exports, exceptions,
+  relocations, tls, debug, load_config, certificates, resources, validation,
+  clr. Use result_options to filter by table and key or group by change.
+
+  directories lists presence and size. Certificates use file offsets and
+  report metadata only. Signature trust is unchecked. validation checks
+  section and directory ranges. Read errors set partial and add diagnostics.
+  clr identifies managed images and lists runtime, streams, assembly,
+  references and types. bin_diff compares selected metadata by table/key
+  and reports added, removed and changed rows with before/after values.
+  Split large queries by table. See results for paging.
 
 ## pe_info
 Parse PE headers (EXE/DLL): sections, imports with IAT slot VAs, exports and an RVA-to-file-offset table.
   analyze(operation="pe_info", file_path="/path/to/file.dll")
   analyze(operation="pe_info", file_path="/path/to/file.dll", section=".pdata")
 
+  For structured tables and validation, see pe_tables.
   Also prints machine type, image base and entry point. Writable+executable
   sections are flagged. The import list pages with result_offset + max_results
   (default 500, max 100000); IAT slot VAs feed xref. Delay-loaded imports are
@@ -522,7 +582,10 @@ Extract printable strings with file offsets, PE VAs and an optional regex filter
     max_output_chars / result_offset: character pages within max_results
     min_length: minimum string length (default 4)
     max_results: default 500, max 2000
-    encoding: ascii (default, bytes 0x20-0x7E) or utf8 (multi-byte aware)
+    encoding: ascii (default), utf8 or utf16le aligned at the window start
+    JSON includes encoding, chars and byte_length. Use search_options for
+    the windows described under pattern_search. For frequencies, see
+    result_options. With either option collection is capped at 2000 runs.
 
 ## hexdump
 Dump raw bytes as hex + ASCII, 16 per line.
@@ -540,6 +603,17 @@ Search for a hex byte pattern with ?? wildcards.
   Bytes are space-separated hex; "??" matches any byte (the example matches
   mov [rsp+??], rbx). Results give the file offset, plus the VA for PE. Reads in
   chunks, so multi-GB files work.
+
+  For bounded JSON searches use search_options:
+    analyze(operation="pattern_search", file_path="sample.exe",
+            pattern="M(Z)", search_options={"regex":true,"offset":0,"length":64})
+    Choose integer offset (default 0), hex va/rva with length, or top-level
+    section with optional mapped=true inside search_options for the virtual
+    tail. Length in bytes, max 16 MiB. VA/RVA use the PE image.
+    regex=true matches non-overlapping byte sequences. Use one character
+    per byte, e.g. \\x00 for NUL. Captures give relative byte offsets, length
+    and hex bytes. Up to 16 groups, 32 KiB per match and 4096 matches.
+    Without regex, use the usual hex syntax. max_results pages saved rows.
 
   Parameters:
     pattern: hex byte pattern (required)
@@ -723,6 +797,7 @@ Summarize DWARF debug info (PE/ELF/Mach-O): compilation units and functions with
 Compare two files byte by byte and list the differing offsets.
   analyze(operation="bin_diff", file_path="/path/to/file_a", file_path_b="/path/to/file_b")
 
+  For structured PE changes, pass pe_options. See pe_tables.
   Reports both sizes, each difference (offset, byte in A, byte in B) and the
   total count -- for finding patched bytes or comparing versions.
 

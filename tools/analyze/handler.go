@@ -27,12 +27,14 @@ type AnalyzeInput struct {
 
 	OutputFormat  string `json:"output_format,omitempty" jsonschema:"Omit for existing output. json returns rows and a reusable result_id. Annotation operations keep their native JSON."`
 	AddressFormat string `json:"address_format,omitempty" jsonschema:"JSON address fields: both (default), va or rva. File offsets stay separate."`
-	ResultID      string `json:"result_id,omitempty" jsonschema:"Read a saved JSON page for this operation and file without rerunning. Use result_offset for the next row."`
+	ResultID      string `json:"result_id,omitempty" jsonschema:"Page saved JSON via result_offset or derive a new ID with result_options."`
 	FromResult    string `json:"from_result,omitempty" jsonschema:"Reuse a saved JSON result on the same file. instruction_search and dataflow_search filter its functions; decompile takes up to 16 entries. pe_read takes one row per read. Other address operations take one row."`
 	ResultIndex   int    `json:"result_index,omitempty" jsonschema:"Zero-based source row for from_result (default 0)."`
 
-	view      *analysisView
-	selection map[uint64]bool
+	sourceView *analysisView
+	sourceIDs  []int
+	view       *analysisView
+	selection  map[uint64]bool
 
 	// disassemble / function_at / follow_ptr parameters
 	Ranges    []DisasmRange `json:"ranges,omitempty" jsonschema:"disassemble x86: 1-16 byte ranges (1 MiB total), each with offset or PE va/rva and length. Optional include/exclude regex and before context per range. Replaces top-level va/offset."`
@@ -48,9 +50,12 @@ type AnalyzeInput struct {
 	// strings parameters
 	MinLength  int    `json:"min_length,omitempty" jsonschema:"Minimum string length for strings operation. Default: 4"`
 	MaxResults int    `json:"max_results,omitempty" jsonschema:"Maximum results. annotation_list: Default 50, Max 200. strings: Default 500, Max 2000. pe_info imports: Default 500, Max 100000"`
-	Encoding   string `json:"encoding,omitempty" jsonschema:"String encoding to search for: ascii (default) or utf8"`
+	Encoding   string `json:"encoding,omitempty" jsonschema:"strings: ascii (default), utf8 or utf16le"`
 
-	Reads []PERead `json:"reads,omitempty" jsonschema:"pe_read: 1-64 typed reads. See analyze/pe_read."`
+	PEOptions     []string       `json:"pe_options,omitempty" jsonschema:"pe_info or bin_diff: structured PE tables. See analyze/pe_tables."`
+	SearchOptions *SearchOptions `json:"search_options,omitempty" jsonschema:"JSON search window for pattern_search or strings."`
+	ResultOptions *ResultOptions `json:"result_options,omitempty" jsonschema:"Query JSON rows. See analyze/result_options."`
+	Reads         []PERead       `json:"reads,omitempty" jsonschema:"pe_read: 1-64 typed reads. See analyze/pe_read."`
 
 	// hexdump parameters
 	Length int `json:"length,omitempty" jsonschema:"Number of bytes for hexdump. Default: 256, Max: 4096"`
@@ -62,7 +67,7 @@ type AnalyzeInput struct {
 	MaxOutputChars int    `json:"max_output_chars,omitempty" jsonschema:"Maximum returned text characters for paged analysis output. Default: 32768, Max: 131072. Annotation writes require at least 256; large write results return a short success receipt."`
 
 	// pattern_search parameters
-	Pattern string `json:"pattern,omitempty" jsonschema:"pattern_search: hex bytes with ?? wildcards (e.g. '4D 5A ?? ?? 50 45'). strings: regex on printable runs before max_results, e.g. (?i)error|warning"`
+	Pattern string `json:"pattern,omitempty" jsonschema:"pattern_search: hex with ?? wildcards or byte regex with search_options.regex. strings: regex on printable runs."`
 
 	// instruction_search parameters
 	Mnemonic        string `json:"mnemonic,omitempty" jsonschema:"Optional assembly mnemonic filter such as MOV, ADD, or CALL. For instruction_search"`
@@ -276,6 +281,33 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 	// their own per-operation size checks. This allows analyzing multi-GB
 	// binaries with debug symbols (common for game servers).
 
+	if (input.PEOptions != nil || input.SearchOptions != nil || input.ResultOptions != nil) && input.OutputFormat != "" && !strings.EqualFold(strings.TrimSpace(input.OutputFormat), "json") {
+		return errorResult("use JSON output for structured options")
+	}
+	if input.PEOptions != nil {
+		if op != "pe_info" && op != "bin_diff" || input.RVA != "" || input.Section != "" {
+			return errorResult("pe_options requires JSON pe_info or bin_diff without section/rva")
+		}
+		if op == "bin_diff" && input.FilePathB == "" && input.ResultID == "" {
+			return errorResult("file_path_b required")
+		}
+		input.OutputFormat = "json"
+	}
+	if input.SearchOptions != nil {
+		if (op != "strings" && op != "pattern_search") || op == "strings" && input.SearchOptions.Regex {
+			return errorResult("use search_options with JSON pattern_search or strings (strings uses pattern directly)")
+		}
+		input.OutputFormat = "json"
+	}
+	if input.ResultOptions != nil {
+		if len(input.ResultOptions.SourceRows) > 0 && (op != "pe_read" || input.FromResult == "" || input.ResultIndex != 0) {
+			return errorResult("source_rows requires pe_read with from_result and no result_index")
+		}
+		if strings.HasPrefix(op, "annotation_") {
+			return errorResult("result_options requires analysis JSON")
+		}
+		input.OutputFormat = "json"
+	}
 	page := input
 	owner := common.ToolSession(ctx)
 	if req != nil && req.Session != nil {
@@ -284,6 +316,15 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 	if cached, err := prepareAnalysis(&input, op, owner); err != nil {
 		return errorResult(err.Error())
 	} else if cached != nil {
+		if input.ResultOptions != nil {
+			derived := *cached
+			derived.native = true
+			derived.matched = 0
+			if err := derived.finish("", input); err != nil {
+				return errorResult(err.Error())
+			}
+			return derived.respond(page)
+		}
 		return cached.respond(page)
 	}
 	if vaOperations[op] {
@@ -305,7 +346,11 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 	case "pe_read":
 		result, err = opPERead(input)
 	case "pe_info":
-		result, err = opPEInfo(input)
+		if input.PEOptions != nil {
+			err = structuredPE(input)
+		} else {
+			result, err = opPEInfo(input)
+		}
 	case "elf_info":
 		result, err = opELFInfo(input)
 	case "macho_info":
@@ -319,7 +364,11 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 	case "entropy":
 		result, err = opEntropy(input)
 	case "bin_diff":
-		result, err = opBinDiff(input)
+		if input.PEOptions != nil {
+			err = structuredPE(input)
+		} else {
+			result, err = opBinDiff(input)
+		}
 	case "resource_info":
 		result, err = opResourceInfo(input)
 	case "imphash":
@@ -375,7 +424,7 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 func Register(server *mcp.Server) {
 	common.SafeAddYieldingTool(server, &mcp.Tool{
 		Name:        "analyze",
-		Description: `Inspect PE/ELF/Mach-O files without executing them. Decompile x86/x64 PE/ELF to C. Use disassemble with ranges for filtered x86 listings with context, instruction_search for operand searches (function_summary to see calls in matching functions) pattern_search for bytes and pe_read for typed PE arrays. Use va or rva. output_format=json returns rows and a result_id for paging or from_result. See agent_tool_help topic="analyze/<operation>".`,
+		Description: `Inspect PE/ELF/Mach-O files without executing them. Decompile x86/x64 PE/ELF to C. Use disassemble with ranges for filtered x86 listings with context, instruction_search for operand searches (function_summary to see calls in matching functions) pattern_search for bytes and pe_read for typed PE arrays. pe_options selects PE tables. result_options filters and groups JSON. Use va or rva. output_format=json returns rows and a result_id for paging or from_result. See agent_tool_help topic="analyze/<operation>".`,
 	}, Handle)
 }
 

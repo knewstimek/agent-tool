@@ -127,10 +127,11 @@ func opResourceInfo(input AnalyzeInput) (string, error) {
 }
 
 type resourceEntry struct {
-	typeName string
-	name     string
-	lang     string
-	size     uint32
+	rva, codepage uint32
+	typeName      string
+	name          string
+	lang          string
+	size          uint32
 }
 
 // parseResourceDir walks the 3-level PE resource directory tree.
@@ -215,7 +216,7 @@ func parseResourceDir(data []byte, offset uint32, depth int, totalCount *int) ([
 				continue
 			}
 			dataSize := binary.LittleEndian.Uint32(data[subdirOff+4:])
-			e := resourceEntry{size: dataSize}
+			e := resourceEntry{size: dataSize, rva: binary.LittleEndian.Uint32(data[subdirOff:]), codepage: binary.LittleEndian.Uint32(data[subdirOff+8:])}
 			switch depth {
 			case 0:
 				e.typeName = entryName
@@ -335,7 +336,7 @@ func findVersionString(data []byte, key string) string {
 }
 
 func encodeUTF16LE(s string) []byte {
-	runes := []rune(s)
+	runes := utf16.Encode([]rune(s))
 	buf := make([]byte, len(runes)*2)
 	for i, r := range runes {
 		buf[i*2] = byte(r)

@@ -20,6 +20,9 @@ const (
 // Pattern format: hex bytes separated by spaces, "??" for any byte.
 // Example: "4D 5A ?? ?? 50 45" matches MZ header with any 2 bytes before PE.
 func opPatternSearch(input AnalyzeInput) (string, error) {
+	if input.SearchOptions != nil {
+		return scopedPattern(input)
+	}
 	pattern := strings.TrimSpace(input.Pattern)
 	if pattern == "" {
 		return "", fmt.Errorf("pattern is required (hex bytes, e.g. '4D 5A ?? ?? 50 45')")

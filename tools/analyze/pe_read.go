@@ -108,13 +108,50 @@ func opPERead(in AnalyzeInput) (string, error) {
 	}
 	defer f.Close()
 	base := peImageBase(f)
+	if in.sourceView != nil {
+		in.view.native = true
+		in.view.partial = in.sourceView.partial
+		q := in.Reads[0]
+		rec, err := compilePERecord(q, map[string]peRecord{})
+		if err != nil {
+			return "", err
+		}
+		n := max(1, q.Count)
+		if n > 4096/len(rec.columns)/len(in.sourceIDs) || rec.size+(n-1)*rec.stride > maxPEReadSpan/len(in.sourceIDs) {
+			return "", fmt.Errorf("batch exceeds 4096 values or 1 MiB")
+		}
+		for i, id := range in.sourceIDs {
+			ref := in.sourceView.refs[id]
+			q.VA = ref.addr
+			q.Offset = nil
+			if ref.raw {
+				off := int64(ref.fileOffset)
+				q.Offset = &off
+			}
+			first := len(in.view.rows)
+			if _, err := readPEBatch(in, file, f, base, []PERead{q}, i, id); err != nil {
+				if in.view.err != nil {
+					return "", in.view.err
+				}
+				in.view.partial = true
+				in.view.add(resultRow{"source_index": id, "read": i, "error": err.Error()})
+			} else if len(in.view.rows) == first {
+				in.view.add(resultRow{"source_index": id, "read": i, "skipped": true})
+			}
+		}
+		return "", in.view.err
+	}
+	return readPEBatch(in, file, f, base, in.Reads, 0, -1)
+}
+func readPEBatch(in AnalyzeInput, file *os.File, f *pe.File, base uint64, reads []PERead, first, source int) (string, error) {
 	layouts := make(map[string]peRecord)
 	var out strings.Builder
 	if in.view != nil {
 		in.view.native = true
 	}
 	remaining, budget := 4096, maxPEReadSpan
-	for i, q := range in.Reads {
+	for index, q := range reads {
+		i := index + first
 		rec, err := compilePERecord(q, layouts)
 		if err != nil {
 			return "", fmt.Errorf("reads[%d]: %w", i, err)
@@ -174,6 +211,9 @@ func opPERead(in AnalyzeInput) (string, error) {
 			addr := start + uint64(pos)
 			if in.view != nil {
 				row := resultRow{"read": i, "index": j, "values": values}
+				if source >= 0 {
+					row["source_index"] = source
+				}
 				if rec.types != "" {
 					row["types"] = rec.types
 				}
