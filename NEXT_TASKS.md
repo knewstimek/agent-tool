@@ -6,7 +6,7 @@ the numbers below still match HEAD.
 
 ## v1.1.8 binary analysis projects
 
-Stages 1–13 are complete. Continue at stage 14 of the [v1.1.8 plan (Korean)](docs/plans/v1.1.8.ko.md). Natural-language evaluation and release remain separate.
+Stages 1–14 are complete. Continue at stage 15 of the [v1.1.8 plan (Korean)](docs/plans/v1.1.8.ko.md). Natural-language evaluation and release remain separate.
 
 ## CodeGraph accuracy phase 2
 

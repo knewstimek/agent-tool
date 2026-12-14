@@ -11,21 +11,27 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 type ProjectOptions struct {
-	Name   string `json:"name,omitempty"`
-	Action string `json:"action"`
-	Member int64  `json:"member,omitempty"`
-	Parent int64  `json:"parent,omitempty"`
-	Query  string `json:"query,omitempty"`
-	Kind   string `json:"kind,omitempty"`
+	Profile   bool   `json:"profile,omitempty"`
+	Rebuild   bool   `json:"rebuild,omitempty"`
+	MinLength int    `json:"min_length,omitempty"`
+	Symbols   string `json:"symbols,omitempty" jsonschema:"Adjacent PDB by default, path or none."`
+	Name      string `json:"name,omitempty"`
+	Action    string `json:"action"`
+	Member    int64  `json:"member,omitempty"`
+	Parent    int64  `json:"parent,omitempty"`
+	Query     string `json:"query,omitempty"`
+	Kind      string `json:"kind,omitempty"`
 }
 type analysisProject struct {
-	ctx context.Context
-	req *mcp.CallToolRequest
-	db  *sql.DB
-	in  AnalyzeInput
+	metrics resultRow
+	ctx     context.Context
+	req     *mcp.CallToolRequest
+	db      *sql.DB
+	in      AnalyzeInput
 	ProjectOptions
 }
 type projectMember struct {
@@ -36,7 +42,7 @@ type projectMember struct {
 	Parent int64  `json:"parent,omitempty"`
 }
 
-const projectSchema = `
+const projectSchema = indexSchema + `
 CREATE TABLE IF NOT EXISTS projects(name TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS members(id INTEGER PRIMARY KEY, project TEXT NOT NULL, path TEXT NOT NULL, digest TEXT NOT NULL, notes TEXT NOT NULL, parent INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS member_files ON members(project,path,id);
@@ -83,15 +89,35 @@ func handleProject(ctx context.Context, req *mcp.CallToolRequest, in AnalyzeInpu
 		in.MaxResults = 50
 	}
 	in.MaxResults = min(500, in.MaxResults)
+	start := time.Now()
 	db, err := openProjectDB(ctx)
 	if err != nil {
 		return errorResult(err.Error())
 	}
 	defer db.Close()
 	p := &analysisProject{ctx: ctx, req: req, db: db, in: in, ProjectOptions: opt}
+	p.metrics = resultRow{"cache_hit": false}
+	loaded := time.Now()
 	reply, err := p.run()
 	if err != nil {
 		return errorResult(err.Error())
+	}
+	if opt.Profile {
+		analyzed := time.Now()
+		_, err := json.Marshal(reply)
+		if err != nil {
+			return errorResult(err.Error())
+		}
+		p.metrics["serialization_us"] = time.Since(analyzed).Microseconds()
+		p.metrics["load_us"] = loaded.Sub(start).Microseconds()
+		p.metrics["analysis_us"] = analyzed.Sub(loaded).Microseconds()
+		p.metrics["elapsed_us"] = time.Since(start).Microseconds()
+		if rows, ok := reply["rows"].([]json.RawMessage); ok {
+			p.metrics["returned_rows"] = len(rows)
+		} else {
+			p.metrics["returned_rows"] = 1
+		}
+		reply["profile"] = p.metrics
 	}
 	data, err := storeResponse(in, reply)
 	if err != nil {
@@ -114,6 +140,8 @@ func (p *analysisProject) run() (resultRow, error) {
 		return nil, fmt.Errorf("unknown project %q", p.Name)
 	}
 	switch p.Action {
+	case "index", "clear_index", "lookup":
+		return p.index()
 	case "register":
 		return p.register()
 	case "open", "summary":
