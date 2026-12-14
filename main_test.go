@@ -64,6 +64,10 @@ func connectTestServer(t *testing.T, server *mcp.Server) *mcp.ClientSession {
 }
 
 func TestAnalysisSkillCalls(t *testing.T) {
+	root := t.TempDir()
+	for _, key := range []string{"APPDATA", "XDG_CONFIG_HOME", "HOME"} {
+		t.Setenv(key, root)
+	}
 	doc, err := os.ReadFile("skills/agent-tool-reversing/SKILL.md")
 	if err != nil {
 		t.Fatal(err)
@@ -94,9 +98,22 @@ func TestAnalysisSkillCalls(t *testing.T) {
 		if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &page); err != nil || page.Total == 0 || len(page.Rows) == 0 {
 			t.Fatalf("%s: no JSON rows (%v)", args["operation"], err)
 		}
-		seen[args["operation"].(string)] = true
+		op := args["operation"].(string)
+		seen[op] = true
+		if op == "strings" && args["encoding"] != nil {
+			if page.Rows[0]["candidates"] == nil {
+				t.Fatal("missing encoding candidates")
+			}
+			seen["multilingual"] = true
+		}
+		if opts, ok := args["result_options"].(map[string]any); ok && opts["derive"] != nil {
+			if page.Rows[0]["median:kib"] == nil || page.Rows[0]["p95:kib"] == nil {
+				t.Fatal("missing section statistics")
+			}
+			seen["statistics"] = true
+		}
 	}
-	for _, op := range []string{"pe_info", "pe_read", "pattern_search", "strings"} {
+	for _, op := range []string{"identify", "pe_info", "pe_read", "pattern_search", "strings", "multilingual", "statistics", "result_store"} {
 		if !seen[op] {
 			t.Errorf("no skill example for %s", op)
 		}
