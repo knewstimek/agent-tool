@@ -172,6 +172,32 @@ Choose JSON rows, page a saved result or use its addresses in another analysis.
   lists for decompile and ret_search.
 
   For filtering, sorting, sets or summaries see result_options.
+  For saved names, persistent copies and exports see result_store.
+
+## result_store
+Manage session results, opt into reusable local copies or export all rows.
+  analyze(operation="result_store", file_path="app.exe", store={"action":"list"})
+  analyze(operation="result_store", file_path="app.exe", result_id="<id>",
+          store={"action":"save","name":"titles"})
+  analyze(operation="result_store", file_path="app.exe",
+          store={"action":"load","name":"titles"})
+  analyze(operation="result_store", file_path="app.exe", result_id="<id>",
+          store={"action":"export","output":"titles.csv"})
+
+  name labels a session result_id. save persists that ID under a new name.
+  load returns a fresh ID and page. Use the original operation to page it.
+  Supply file_path_b for comparisons. Changed sources cannot be restored.
+  list shows session results, disk copies for this file and shared layouts.
+  Use max_results and result_offset for long lists. delete takes either
+  result_id for the session or name for disk. Disk copies in the user's
+  configuration directory survive restarts. Names and paths cannot overwrite.
+
+  Save a layout with store={"action":"save","kind":"layout","name":"pair"}
+  and reads=[{"types":"u16,u16","stride":8}]. Use kind=layout to load
+  or delete by name. For pe_read use reads=[{"rva":"0","saved_layout":"pair"}].
+  Export to a new .csv or .jsonl. Rows include index and partial. JSONL
+  wraps each row under row. CSV columns row.* hold JSON values, including
+  quoted strings and nested data. A blank cell means a missing field.
 
 ## result_options
 Filter, group and sort JSON rows or query saved rows without rerunning.

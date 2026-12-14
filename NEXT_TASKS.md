@@ -6,7 +6,7 @@ the numbers below still match HEAD.
 
 ## v1.1.8 PE analysis and result reuse
 
-Stages 1–10 are complete. Continue with stage 11 of the [v1.1.8 plan (Korean)](docs/plans/v1.1.8.ko.md).
+Stages 1–11 are complete. Continue with stage 12 of the [v1.1.8 plan (Korean)](docs/plans/v1.1.8.ko.md).
 
 ## CodeGraph accuracy phase 2
 

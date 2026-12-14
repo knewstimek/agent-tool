@@ -219,6 +219,8 @@ func TestCompactDescribeSupportsFrequentDeferredOperations(t *testing.T) {
 	}{
 		{tool: "copy", operation: "copy", want: []string{`"source"`, `"destination"`, `"overwrite"`, `"required":["source","destination"]`}, unwanted: []string{`"src"`, `"dst"`}},
 		{tool: "mysql", operation: "query", want: []string{`"host"`, `"user"`, `"query"`, `"max_rows"`, `"required":["host","user","query"]`}},
+		{tool: "analyze", operation: "result_store", want: []string{`"store"`, `"result_id"`, `"reads"`, `"action"`}, unwanted: []string{`"result_options"`}},
+		{tool: "analyze", operation: "identify", want: []string{`"file_path"`, `"result_options"`}},
 		{tool: "analyze", operation: "pe_info", want: []string{`"pe_options"`, `"result_options"`}, unwanted: []string{`"search_options"`}},
 		{tool: "analyze", operation: "pe_read", want: []string{`source_rows`, `"stride"`, `analyze/result_options`}},
 		{tool: "analyze", operation: "bin_diff", want: []string{`"pe_options"`, `"file_path_b"`}},

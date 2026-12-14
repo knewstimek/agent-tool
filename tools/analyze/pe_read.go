@@ -11,15 +11,16 @@ import (
 )
 
 type PERead struct {
-	VA      string        `json:"va,omitempty"`
-	RVA     string        `json:"rva,omitempty"`
-	Offset  *int64        `json:"offset,omitempty" jsonschema:"Raw file offset instead of va/rva."`
-	Fields  []PEReadField `json:"fields,omitempty" jsonschema:"Named fields instead of types."`
-	Layout  string        `json:"layout,omitempty" jsonschema:"Name a layout or reuse an earlier one in this request."`
-	Stride  int           `json:"stride,omitempty" jsonschema:"Byte distance between records."`
-	Types   string        `json:"types,omitempty" jsonschema:"Comma-separated packed fields: u8/i8 through u64/i64, f32, f64."`
-	Count   int           `json:"count,omitempty" jsonschema:"Records to read (default 1)."`
-	Nonzero bool          `json:"nonzero,omitempty" jsonschema:"Skip all-zero byte records."`
+	VA          string        `json:"va,omitempty"`
+	RVA         string        `json:"rva,omitempty"`
+	SavedLayout string        `json:"saved_layout,omitempty" jsonschema:"Reuse a named disk layout."`
+	Offset      *int64        `json:"offset,omitempty" jsonschema:"Raw file offset instead of va/rva."`
+	Fields      []PEReadField `json:"fields,omitempty" jsonschema:"Named fields instead of types."`
+	Layout      string        `json:"layout,omitempty" jsonschema:"Name a layout or reuse an earlier one in this request."`
+	Stride      int           `json:"stride,omitempty" jsonschema:"Byte distance between records."`
+	Types       string        `json:"types,omitempty" jsonschema:"Comma-separated packed fields: u8/i8 through u64/i64, f32, f64."`
+	Count       int           `json:"count,omitempty" jsonschema:"Records to read (default 1)."`
+	Nonzero     bool          `json:"nonzero,omitempty" jsonschema:"Skip all-zero byte records."`
 }
 
 func peReadBytes(file *os.File, f *pe.File, rva uint64, size int) ([]byte, error) {
@@ -96,6 +97,9 @@ func peField(t string, b []byte) any {
 func opPERead(in AnalyzeInput) (string, error) {
 	if len(in.Reads) < 1 || len(in.Reads) > 64 || in.VA != "" || in.Offset != 0 {
 		return "", fmt.Errorf("provide 1-64 reads with addresses inside reads")
+	}
+	if err := expandStoredLayouts(&in); err != nil {
+		return "", err
 	}
 	file, err := os.Open(in.FilePath)
 	if err != nil {

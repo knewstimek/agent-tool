@@ -21,7 +21,7 @@ const (
 
 // AnalyzeInput defines parameters for the static binary analysis tool.
 type AnalyzeInput struct {
-	Operation string `json:"operation" jsonschema:"Operation: disassemble, instruction_search, dataflow_search, ret_search, identify, pe_info, pe_read, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest,required"`
+	Operation string `json:"operation" jsonschema:"Operation: disassemble, instruction_search, dataflow_search, ret_search, result_store, identify, pe_info, pe_read, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest,required"`
 	FilePath  string `json:"file_path,omitempty" jsonschema:"Binary file path,required"`
 	Path      string `json:"path,omitempty" jsonschema:"Alias for file_path"`
 
@@ -52,6 +52,7 @@ type AnalyzeInput struct {
 	MaxResults int    `json:"max_results,omitempty" jsonschema:"Maximum results. annotation_list: Default 50, Max 200. strings: Default 500, Max 2000. pe_info imports: Default 500, Max 100000"`
 	Encoding   string `json:"encoding,omitempty" jsonschema:"strings: ascii (default) or comma-separated charsets. See analyze/strings."`
 
+	Store         *StoreOptions  `json:"store,omitempty" jsonschema:"result_store: list, name, save, load, delete or export."`
 	PEOptions     []string       `json:"pe_options,omitempty" jsonschema:"pe_info or bin_diff: structured PE tables. See analyze/pe_tables."`
 	SearchOptions *SearchOptions `json:"search_options,omitempty" jsonschema:"JSON search window for pattern_search or strings."`
 	ResultOptions *ResultOptions `json:"result_options,omitempty" jsonschema:"Query JSON rows. See analyze/result_options."`
@@ -141,6 +142,7 @@ var validOperations = map[string]bool{
 	"instruction_search": true,
 	"dataflow_search":    true,
 	"ret_search":         true,
+	"result_store":       true,
 	"identify":           true,
 	"pe_info":            true,
 	"pe_read":            true,
@@ -184,17 +186,20 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input AnalyzeInput) (
 
 func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input AnalyzeInput) (*mcp.CallToolResult, AnalyzeOutput, error) {
 	op := strings.ToLower(strings.TrimSpace(input.Operation))
-	allOps := "disassemble, instruction_search, dataflow_search, ret_search, identify, pe_info, pe_read, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest"
+	allOps := "disassemble, instruction_search, dataflow_search, ret_search, result_store, identify, pe_info, pe_read, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest"
 	if op == "" {
 		return errorResult("operation is required (" + allOps + ")")
 	}
 	if !validOperations[op] {
 		return errorResult(fmt.Sprintf("unknown operation: %s (available: %s)", op, allOps))
 	}
+	if (input.Store != nil) != (op == "result_store") {
+		return errorResult("store requires operation=result_store and an action")
+	}
 	if input.FunctionSummary != nil && op != "instruction_search" {
 		return errorResult("function_summary requires operation=instruction_search")
 	}
-	if input.Reads != nil && op != "pe_read" {
+	if input.Reads != nil && op != "pe_read" && op != "result_store" {
 		return errorResult("reads requires pe_read")
 	}
 	if input.Ranges != nil && op != "disassemble" {
@@ -266,13 +271,14 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 	}
 
 	fi, err := os.Stat(input.FilePath)
-	if err != nil {
+	canManageMissing := input.Store != nil && input.ResultID == "" && (input.Store.Action == "list" || input.Store.Action == "delete" || input.Store.Kind == "layout")
+	if err != nil && !(os.IsNotExist(err) && canManageMissing) {
 		if os.IsNotExist(err) {
 			return errorResult(fmt.Sprintf("file not found: %s", input.FilePath))
 		}
 		return errorResult(fmt.Sprintf("cannot access file: %v", err))
 	}
-	if fi.IsDir() {
+	if fi != nil && fi.IsDir() {
 		return errorResult("path is a directory, not a file")
 	}
 
@@ -319,6 +325,21 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 	owner := common.ToolSession(ctx)
 	if req != nil && req.Session != nil {
 		owner = req.Session
+	}
+	if input.Store != nil {
+		if input.Store.Output != "" {
+			opts := *input.Store
+			input.Store = &opts
+			input.Store.Output, err = common.ResolveRequestPath(ctx, req, input.Store.Output)
+			if err != nil {
+				return errorResult(err.Error())
+			}
+		}
+		data, err := manageResults(owner, input)
+		if err != nil {
+			return errorResult(err.Error())
+		}
+		return successResult(data)
 	}
 	if cached, err := prepareAnalysis(&input, op, owner); err != nil {
 		return errorResult(err.Error())
@@ -433,7 +454,7 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 func Register(server *mcp.Server) {
 	common.SafeAddYieldingTool(server, &mcp.Tool{
 		Name:        "analyze",
-		Description: `Inspect PE/ELF/Mach-O files without executing them. Decompile x86/x64 PE/ELF to C. Use disassemble with ranges for filtered x86 listings with context, instruction_search for operand searches (function_summary to see calls in matching functions) pattern_search for bytes and pe_read for typed PE arrays. pe_options selects PE tables. result_options filters and groups JSON. Use va or rva. output_format=json returns rows and a result_id for paging or from_result. See agent_tool_help topic="analyze/<operation>".`,
+		Description: `Inspect PE/ELF/Mach-O files without executing them. Decompile x86/x64 PE/ELF to C. Use disassemble with ranges for filtered x86 listings with context, instruction_search for operand searches (function_summary to see calls in matching functions) pattern_search for bytes and pe_read for typed PE arrays. identify detects file format. pe_options selects PE tables. result_options filters, joins and groups JSON. result_store saves or exports results. Use va or rva. output_format=json returns rows and a result_id for paging or from_result. See agent_tool_help topic="analyze/<operation>".`,
 	}, Handle)
 }
 

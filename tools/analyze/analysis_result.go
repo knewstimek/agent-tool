@@ -15,6 +15,7 @@ import (
 type resultRow map[string]any
 
 type analysisView struct {
+	name           string
 	owner          *mcp.ServerSession
 	op, id, format string
 	identity       string

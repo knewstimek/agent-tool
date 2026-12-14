@@ -102,6 +102,54 @@ func TestAnalysisSkillCalls(t *testing.T) {
 		}
 	}
 }
+func TestAnalysisWorkflowMCP(t *testing.T) {
+	root := t.TempDir()
+	for _, k := range []string{"APPDATA", "XDG_CONFIG_HOME", "HOME"} {
+		t.Setenv(k, root)
+	}
+	path, err := filepath.Abs("tools/analyze/testdata/pdb/fixture_x64.exe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer := fullSession(t)
+	call := func(op string, args map[string]any) map[string]any {
+		t.Helper()
+		args["operation"] = op
+		args["file_path"] = path
+		res, err := peer.CallTool(t.Context(), &mcp.CallToolParams{Name: "analyze", Arguments: args})
+		if err != nil || res.IsError {
+			t.Fatalf("%s: %v %v", op, err, res)
+		}
+		var data map[string]any
+		if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &data); err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	info := call("identify", map[string]any{})
+	if info["rows"].([]any)[0].(map[string]any)["format"] != "PE" {
+		t.Fatal(info)
+	}
+	src := call("strings", map[string]any{"encoding": "cp949,utf8", "min_length": 2, "search_options": map[string]any{"length": 2, "unique": true}})
+	if src["total"] != float64(1) {
+		t.Fatal(src)
+	}
+	id := src["result_id"]
+	call("result_store", map[string]any{"result_id": id, "store": map[string]any{"action": "save", "name": "MZ"}})
+	peer = fullSession(t)
+	restored := call("result_store", map[string]any{"store": map[string]any{"action": "load", "name": "MZ"}})
+	next := restored["result_id"]
+	if id == next {
+		t.Fatal("expected a new session ID")
+	}
+	page := call("strings", map[string]any{"result_id": next, "result_options": map[string]any{
+		"join": "inner", "keys": []string{"offset"}, "other": next,
+		"derive":    []any{map[string]any{"name": "n", "op": "add", "args": []string{"left.chars", "right.chars"}}},
+		"aggregate": []string{"avg:n"}}})
+	if page["rows"].([]any)[0].(map[string]any)["avg:n"] != "4" {
+		t.Fatal(page)
+	}
+}
 func TestAnalyzeResultReuseMCP(t *testing.T) {
 	path, err := filepath.Abs("tools/analyze/testdata/pdb/fixture_x64.exe")
 	if err != nil {
