@@ -14,6 +14,8 @@ CREATE VIEW IF NOT EXISTS latest_records AS SELECT a.* FROM records a WHERE NOT 
 `
 
 type ProjectRecord struct {
+	Session      string            `json:"session,omitempty"`
+	Next         string            `json:"next,omitempty"`
 	Title        string            `json:"title,omitempty"`
 	Text         string            `json:"text,omitempty"`
 	State        string            `json:"state,omitempty"`
@@ -163,6 +165,16 @@ func (p *analysisProject) records() (resultRow, error) {
 		}
 	}
 	switch p.Kind {
+	case "task", "progress":
+		if r.Session == "" || r.Text == "" {
+			return nil, fmt.Errorf("task or progress requires session and text")
+		}
+		if p.Kind == "task" && r.State != "open" && r.State != "done" {
+			return nil, fmt.Errorf("use open or done for tasks")
+		}
+		if p.Kind == "progress" && (r.Target == "" || r.Next == "") {
+			return nil, fmt.Errorf("progress requires target and next")
+		}
 	case "finding":
 		if r.State != "fact" && r.State != "hypothesis" {
 			return nil, fmt.Errorf("finding state must be fact or hypothesis")

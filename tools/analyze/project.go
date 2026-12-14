@@ -149,6 +149,8 @@ func (p *analysisProject) run() (resultRow, error) {
 		return p.index()
 	case "register":
 		return p.register()
+	case "search", "timeline", "tasks":
+		return p.search()
 	case "open", "summary":
 		return p.summary()
 	case "files":
@@ -201,7 +203,10 @@ func (p *analysisProject) summary() (resultRow, error) {
 		return nil, err
 	}
 	err = p.db.QueryRowContext(p.ctx, "SELECT count(distinct case when kind='annotation' then key end),count(case when kind='result' then 1 end) FROM links JOIN members ON id=member WHERE project=?", p.Name).Scan(&annotations, &results)
-	return resultRow{"name": p.Name, "files": files, "versions": versions, "contents": hashes, "annotations": annotations, "results": results}, err
+	if err != nil {
+		return nil, err
+	}
+	return p.resume(resultRow{"name": p.Name, "files": files, "versions": versions, "contents": hashes, "annotations": annotations, "results": results})
 }
 
 func (p *analysisProject) register() (resultRow, error) {
