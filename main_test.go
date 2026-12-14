@@ -86,9 +86,12 @@ func TestAnalyzeResultReuseMCP(t *testing.T) {
 		return page
 	}
 	batch := call(peer, map[string]any{"operation": "pe_read", "output_format": "json",
-		"reads": []map[string]any{{"rva": "0", "types": "u16"}, {"rva": "3c", "types": "u32"}}}, false)
+		"reads": []map[string]any{{"rva": "0", "types": "u16"}, {"offset": 0, "fields": []map[string]any{{"name": "signature", "type": "bytes", "length": 2}}}}}, false)
 	if batch["total"] != float64(2) || batch["rows"].([]any)[0].(map[string]any)["values"].([]any)[0] != float64(0x5a4d) {
 		t.Fatalf("PE header reads: %v", batch)
+	}
+	if batch["rows"].([]any)[1].(map[string]any)["values"].(map[string]any)["signature"] != "4d5a" {
+		t.Fatal("expected raw MZ bytes")
 	}
 	src := call(peer, map[string]any{"operation": "instruction_search", "function_summary": map[string]any{}, "output_format": "json", "max_results": 1, "mnemonic": "ret"}, false)
 	replay := map[string]any{"operation": "instruction_search", "result_id": src["result_id"], "result_offset": src["next_offset"]}

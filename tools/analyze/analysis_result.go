@@ -225,7 +225,7 @@ func (v *analysisView) use(in *AnalyzeInput, op string) error {
 		in.Reads = append([]PERead(nil), in.Reads...)
 		for i, read := range in.Reads {
 			addr := v.refs[in.ResultIndex+i].addr
-			if addr == "" || read.VA != "" || read.RVA != "" {
+			if addr == "" || read.VA != "" || read.RVA != "" || read.Offset != nil {
 				return fmt.Errorf("reads[%d] needs a mapped source row and no explicit address", i)
 			}
 			in.Reads[i].VA = addr

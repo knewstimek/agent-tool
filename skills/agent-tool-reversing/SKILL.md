@@ -20,6 +20,7 @@ Read `agent_tool_help(topic="analyze/<operation>")` for version-specific options
 | Unknown image | `pe_info`, `elf_info` or `macho_info` for architecture, image base, sections and imports |
 | Known message or partial name | `xref target_text=` for uses, `strings pattern=` for regex matches |
 | Address or imported API | `xref target_va=` with the address, symbol or IAT slot |
+| PE data | `hexdump` for bytes, `struct_layout` for debug types, `pe_read` for typed records or arrays. Check `analyze/pe_read` for layout support. |
 | Byte signature | `pattern_search` |
 | Constant | `instruction_search immediate=` to trace uses, `trace_values=false` for direct hits |
 | Struct field | `xref field="Class::member"` with debug types, otherwise `instruction_search displacement=` |
@@ -66,6 +67,7 @@ for address formats and row fields.
 - For another analysis, pass the ID as `from_result`. Use `result_index` for one
   addressed row in `disassemble`. Search the saved function set with
   `instruction_search` or `dataflow_search`, or send entries to `decompile`.
+  For `pe_read`, omit addresses in `reads` to take consecutive mapped rows from `result_index`.
   Reuse the same file and session. Rerun the source query if the ID expires.
 
 ## Verify and report

@@ -11,11 +11,15 @@ import (
 )
 
 type PERead struct {
-	VA      string `json:"va,omitempty"`
-	RVA     string `json:"rva,omitempty"`
-	Types   string `json:"types" jsonschema:"Comma-separated packed fields: u8/i8 through u64/i64, f32, f64."`
-	Count   int    `json:"count,omitempty" jsonschema:"Records to read (default 1)."`
-	Nonzero bool   `json:"nonzero,omitempty" jsonschema:"Skip all-zero byte records."`
+	VA      string        `json:"va,omitempty"`
+	RVA     string        `json:"rva,omitempty"`
+	Offset  *int64        `json:"offset,omitempty" jsonschema:"Raw file offset instead of va/rva."`
+	Fields  []PEReadField `json:"fields,omitempty" jsonschema:"Named fields instead of types."`
+	Layout  string        `json:"layout,omitempty" jsonschema:"Name a layout or reuse an earlier one in this request."`
+	Stride  int           `json:"stride,omitempty" jsonschema:"Byte distance between records."`
+	Types   string        `json:"types,omitempty" jsonschema:"Comma-separated packed fields: u8/i8 through u64/i64, f32, f64."`
+	Count   int           `json:"count,omitempty" jsonschema:"Records to read (default 1)."`
+	Nonzero bool          `json:"nonzero,omitempty" jsonschema:"Skip all-zero byte records."`
 }
 
 func peReadBytes(file *os.File, f *pe.File, rva uint64, size int) ([]byte, error) {
@@ -104,75 +108,90 @@ func opPERead(in AnalyzeInput) (string, error) {
 	}
 	defer f.Close()
 	base := peImageBase(f)
-	widths := map[string]int{"i8": 1, "u8": 1, "i16": 2, "u16": 2, "i32": 4, "u32": 4, "i64": 8, "u64": 8, "f32": 4, "f64": 8}
+	layouts := make(map[string]peRecord)
 	var out strings.Builder
 	if in.view != nil {
 		in.view.native = true
 	}
-	remaining := 4096
+	remaining, budget := 4096, maxPEReadSpan
 	for i, q := range in.Reads {
-		if (q.VA == "") == (q.RVA == "") {
-			return "", fmt.Errorf("reads[%d]: specify one va or rva", i)
+		rec, err := compilePERecord(q, layouts)
+		if err != nil {
+			return "", fmt.Errorf("reads[%d]: %w", i, err)
 		}
-		raw := q.RVA
-		if q.VA != "" {
-			raw = q.VA
-		}
-		rva, err := parseHexAddr(raw)
-		if q.VA != "" {
-			if rva < base {
-				return "", fmt.Errorf("reads[%d]: va below image base", i)
-			}
-			rva -= base
-		}
-		if err != nil || rva > math.MaxUint32 {
-			return "", fmt.Errorf("reads[%d]: invalid address", i)
-		}
-		fields := strings.SplitN(q.Types, ",", 17)
-		if len(fields) > 16 {
-			return "", fmt.Errorf("reads[%d]: at most 16 fields", i)
-		}
-		stride := 0
-		for k, t := range fields {
-			t = strings.TrimSpace(t)
-			if widths[t] == 0 {
-				return "", fmt.Errorf("reads[%d]: unknown type %q", i, t)
-			}
-			fields[k] = t
-			stride += widths[t]
-		}
-		q.Types = strings.Join(fields, ",")
 		if q.Count == 0 {
 			q.Count = 1
 		}
-		if q.Count < 1 || q.Count > remaining/len(fields) {
+		if q.Count < 1 || q.Count > remaining/len(rec.columns) {
 			return "", fmt.Errorf("reads[%d]: positive count required, at most 4096 values total", i)
 		}
-		remaining -= q.Count * len(fields)
-		if math.MaxUint64-base < rva+uint64(q.Count*stride)-1 {
-			return "", fmt.Errorf("reads[%d]: VA overflow", i)
+		remaining -= q.Count * len(rec.columns)
+		if rec.size > budget || q.Count-1 > (budget-rec.size)/rec.stride {
+			return "", fmt.Errorf("reads[%d]: combined spans exceed 1 MiB", i)
 		}
-		data, err := peReadBytes(file, f, rva, stride*q.Count)
+		span := (q.Count-1)*rec.stride + rec.size
+		budget -= span
+		var data []byte
+		var start uint64
+		if q.Offset != nil {
+			if *q.Offset < 0 || *q.Offset > math.MaxInt64-int64(span) || q.RVA != "" || q.VA != "" {
+				return "", fmt.Errorf("reads[%d]: provide a nonnegative file offset alone", i)
+			}
+			start = uint64(*q.Offset)
+			data = make([]byte, span)
+			_, err = file.ReadAt(data, *q.Offset)
+		} else {
+			if (q.VA == "") == (q.RVA == "") {
+				return "", fmt.Errorf("reads[%d]: specify one va, rva or offset", i)
+			}
+			raw := q.RVA
+			if q.VA != "" {
+				raw = q.VA
+			}
+			rva, parseErr := parseHexAddr(raw)
+			if parseErr != nil || q.VA != "" && rva < base {
+				return "", fmt.Errorf("reads[%d]: invalid address", i)
+			}
+			if q.VA != "" {
+				rva -= base
+			}
+			if rva > math.MaxUint32 || math.MaxUint64-base < rva+uint64(span)-1 {
+				return "", fmt.Errorf("reads[%d]: address overflow", i)
+			}
+			start = base + rva
+			data, err = peReadBytes(file, f, rva, span)
+		}
 		if err != nil {
 			return "", fmt.Errorf("reads[%d]: %w", i, err)
 		}
 		for j := 0; j < q.Count; j++ {
-			b := data[j*stride : (j+1)*stride]
+			pos := j * rec.stride
+			b := data[pos : pos+rec.size]
 			if q.Nonzero && allZero(b, 0, len(b)) {
 				continue
 			}
-			values := make([]any, len(fields))
-			for k, t := range fields {
-				values[k] = peField(t, b)
-				b = b[widths[t]:]
-			}
-			va := base + rva + uint64(j*stride)
+			values := rec.decode(b)
+			addr := start + uint64(pos)
 			if in.view != nil {
-				row := resultRow{"read": i, "index": j, "types": q.Types, "values": values}
-				in.view.address(row, "", va)
+				row := resultRow{"read": i, "index": j, "values": values}
+				if rec.types != "" {
+					row["types"] = rec.types
+				}
+				if q.Offset != nil {
+					row["offset"] = addr
+				} else {
+					in.view.address(row, "", addr)
+				}
 				in.view.add(row)
+				if in.view.err != nil {
+					return "", in.view.err
+				}
 			} else {
-				fmt.Fprintf(&out, "%d[%d] %#x %v\n", i, j, va, values)
+				prefix := ""
+				if q.Offset != nil {
+					prefix = "offset="
+				}
+				fmt.Fprintf(&out, "%d[%d] %s%#x %v\n", i, j, prefix, addr, values)
 				if out.Len() > in.MaxOutputChars {
 					return "", fmt.Errorf("use output_format=json for paging or reduce count")
 				}

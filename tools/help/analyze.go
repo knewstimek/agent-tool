@@ -447,17 +447,30 @@ List instruction sequences ending in ret, an indirect jmp/call or a system call 
   Collection stops at 500000 distinct sequences.
 
 ## pe_read
-Read packed little-endian records in PE headers or one section per read.
+Read little-endian records by PE address or raw file offset.
   analyze(operation="pe_read", file_path="sample.exe", output_format="json",
           reads=[{"rva":"0","types":"u16"},
                  {"rva":"0x2000","types":"i32,f32","count":8,"nonzero":true}])
 
-  Give 1-64 reads with hex va or rva. With from_result omit addresses:
+  analyze(operation="pe_read", file_path="sample.exe", output_format="json",
+          reads=[{"offset":512,"layout":"row","count":2,"stride":32,"fields":[
+                    {"name":"item.id","type":"u16"},
+                    {"name":"item.name","type":"utf8","offset":4,"length":20}]},
+                 {"rva":"0x3000","layout":"row"}])
+
+  Give 1-64 reads. Hex va/rva must fit in headers or one section. Integer
+  offset reads file bytes only. Short reads fail. With from_result omit addresses:
   each read uses the next mapped row starting at result_index, in order.
   types: up to 16 fields (u8/i8, u16/i16, u32/i32, u64/i64, f32, f64).
-  count defaults to 1 record. Limit 4096 values total. nonzero skips
+  Or give fields with name and type. Dots nest JSON keys. Field offset is
+  relative to the record, defaulting to the furthest field end. For bytes
+  (hex output), utf8 or utf16le set length in bytes (1-4096, even for
+  utf16le). Text ends at NUL. stride defaults to record size. Reuse a
+  layout by name in later reads without fields, types or stride.
+  count defaults to 1. Limit 4096 values and 1 MiB including gaps. nonzero skips
   records whose bytes are all zero. Virtual section tails read as zero.
-  JSON read and index are zero-based. values follow types in order.
+  JSON read and index are zero-based. values is an array for types or an
+  object for fields. Raw reads return offset instead of va/rva.
   64-bit integers and nonfinite floats are strings. See results for paging.
 
 ## pe_info
