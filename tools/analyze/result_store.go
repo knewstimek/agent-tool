@@ -41,25 +41,39 @@ type archiveBody struct {
 
 var archiveLock sync.Mutex
 
-func archiveDir(path, kind string) (string, error) {
-	root, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
+func (s storageScope) archiveDir(path, kind string) (string, error) {
+	root := s.dir()
+	if s == globalStorage {
+		base, err := os.UserConfigDir()
+		if err != nil {
+			return "", err
+		}
+		root = filepath.Join(base, "agent-tool", "saved")
 	}
+	var dir string
 	if kind == "layout" {
-		return filepath.Join(root, "agent-tool", "saved", "layouts"), nil
+		dir = filepath.Join(root, "layouts")
+	} else {
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			return "", err
+		}
+		key, err := s.stored(abs)
+		if err != nil {
+			return "", err
+		}
+		dir = filepath.Join(root, "results", fmt.Sprintf("%x", sha256.Sum256([]byte(key))))
 	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return "", err
+	if s != globalStorage && !commonAllowAnnotationPath(dir) {
+		return "", fmt.Errorf("local archive symlink not allowed")
 	}
-	return filepath.Join(root, "agent-tool", "saved", "results", fmt.Sprintf("%x", sha256.Sum256([]byte(abs)))), nil
+	return dir, nil
 }
-func archiveFile(path, kind, name string) (string, error) {
+func (s storageScope) archiveFile(path, kind, name string) (string, error) {
 	if len(name) > 128 || strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\r\n\x00") {
 		return "", fmt.Errorf("provide a name of 1-128 bytes")
 	}
-	dir, err := archiveDir(path, kind)
+	dir, err := s.archiveDir(path, kind)
 	if err != nil {
 		return "", err
 	}
@@ -147,8 +161,8 @@ func readArchive(path string, body *archiveBody) (archiveHeader, error) {
 	return h, nil
 }
 
-func loadLayout(name string) (PERead, error) {
-	path, err := archiveFile("", "layout", name)
+func (s storageScope) loadLayout(name string) (PERead, error) {
+	path, err := s.archiveFile("", "layout", name)
 	if err != nil {
 		return PERead{}, err
 	}
@@ -188,7 +202,7 @@ func expandStoredLayouts(in *AnalyzeInput) error {
 		l, ok := layouts[r.SavedLayout]
 		if !ok {
 			var err error
-			l, err = loadLayout(r.SavedLayout)
+			l, err = in.scope.loadLayout(r.SavedLayout)
 			if err != nil {
 				return err
 			}
@@ -225,14 +239,14 @@ func listArchives(owner *mcp.ServerSession, in AnalyzeInput) (string, error) {
 	views := append([]*analysisView(nil), savedViews.list...)
 	savedViews.Unlock()
 	for _, v := range views {
-		if v.owner != owner || v.identity != key {
+		if v.scope != in.scope || v.owner != owner || v.identity != key {
 			continue
 		}
 		rows = append(rows, resultRow{"kind": "result", "name": v.name, "operation": v.op, "result_id": v.id, "rows": len(v.rows), "bytes": rowByteSize(v), "partial": v.partial, "status": "session"})
 	}
 	digest := ""
 	for _, kind := range []string{"result", "layout"} {
-		dir, err := archiveDir(in.FilePath, kind)
+		dir, err := in.scope.archiveDir(in.FilePath, kind)
 		if err != nil {
 			return "", err
 		}
@@ -303,7 +317,7 @@ func manageResults(owner *mcp.ServerSession, in AnalyzeInput) (string, error) {
 		return listArchives(owner, in)
 	}
 	if o.Action == "export" {
-		v, err := lookupView(in.ResultID, owner, in.FilePath)
+		v, err := in.scope.lookupView(in.ResultID, owner, in.FilePath)
 		if err != nil {
 			return "", err
 		}
@@ -314,11 +328,11 @@ func manageResults(owner *mcp.ServerSession, in AnalyzeInput) (string, error) {
 			return "", fmt.Errorf("select only result_id for a session result")
 		}
 		if o.Action == "name" {
-			if _, err := archiveFile(in.FilePath, "result", o.Name); err != nil {
+			if _, err := in.scope.archiveFile(in.FilePath, "result", o.Name); err != nil {
 				return "", err
 			}
 		}
-		v, err := lookupView(in.ResultID, owner, in.FilePath)
+		v, err := in.scope.lookupView(in.ResultID, owner, in.FilePath)
 		if err != nil {
 			return "", err
 		}
@@ -342,7 +356,7 @@ func manageResults(owner *mcp.ServerSession, in AnalyzeInput) (string, error) {
 		}
 		return "", fmt.Errorf("result expired")
 	}
-	path, err := archiveFile(in.FilePath, o.Kind, o.Name)
+	path, err := in.scope.archiveFile(in.FilePath, o.Kind, o.Name)
 	if err != nil {
 		return "", err
 	}
@@ -361,7 +375,7 @@ func manageResults(owner *mcp.ServerSession, in AnalyzeInput) (string, error) {
 			raw, _ := json.Marshal(b.Layout)
 			h.Bytes = len(raw)
 		} else {
-			v, err := lookupView(in.ResultID, owner, in.FilePath)
+			v, err := in.scope.lookupView(in.ResultID, owner, in.FilePath)
 			if err != nil {
 				return "", err
 			}
@@ -386,6 +400,9 @@ func manageResults(owner *mcp.ServerSession, in AnalyzeInput) (string, error) {
 			h.Queried = v.queried
 			h.Matched = v.matched
 			b.Rows = v.rows
+		}
+		if err := in.scope.init(); err != nil {
+			return "", err
 		}
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			return "", err
@@ -418,7 +435,7 @@ func manageResults(owner *mcp.ServerSession, in AnalyzeInput) (string, error) {
 			return "", fmt.Errorf("load takes name instead of result_id")
 		}
 		if o.Kind == "layout" {
-			layout, err := loadLayout(o.Name)
+			layout, err := in.scope.loadLayout(o.Name)
 			if err != nil {
 				return "", err
 			}
@@ -435,7 +452,7 @@ func manageResults(owner *mcp.ServerSession, in AnalyzeInput) (string, error) {
 		if h.SecondDigest != "" && in.FilePathB == "" {
 			return "", fmt.Errorf("supply file_path_b to verify both sources")
 		}
-		v := &analysisView{owner: owner, name: o.Name, identity: resultIdentity(in.FilePath), op: h.Operation, format: h.Format, base: h.Base, mapped: h.Mapped, partial: h.Partial, matched: h.Matched, queried: h.Queried, native: true, second: in.FilePathB}
+		v := &analysisView{scope: in.scope, owner: owner, name: o.Name, identity: resultIdentity(in.FilePath), op: h.Operation, format: h.Format, base: h.Base, mapped: h.Mapped, partial: h.Partial, matched: h.Matched, queried: h.Queried, native: true, second: in.FilePathB}
 		if v.second != "" {
 			v.secondIdentity = resultIdentity(v.second)
 		}

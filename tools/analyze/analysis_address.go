@@ -54,7 +54,7 @@ func prepareAnalysis(in *AnalyzeInput, op string, owner *mcp.ServerSession) (*an
 		if in.FromResult != "" || format == "text" {
 			return nil, fmt.Errorf("result_id reads a saved JSON page; omit from_result and text output")
 		}
-		v, err := lookupView(in.ResultID, owner, in.FilePath)
+		v, err := in.scope.lookupView(in.ResultID, owner, in.FilePath)
 		if err != nil {
 			return nil, err
 		}
@@ -67,7 +67,7 @@ func prepareAnalysis(in *AnalyzeInput, op string, owner *mcp.ServerSession) (*an
 		return v, nil
 	}
 	if in.FromResult != "" {
-		source, err := lookupView(in.FromResult, owner, in.FilePath)
+		source, err := in.scope.lookupView(in.FromResult, owner, in.FilePath)
 		if err != nil {
 			return nil, err
 		}
@@ -165,7 +165,7 @@ func prepareAnalysis(in *AnalyzeInput, op string, owner *mcp.ServerSession) (*an
 		if style != "va" && style != "rva" && style != "both" {
 			return nil, fmt.Errorf("address_format must be va, rva or both")
 		}
-		v := &analysisView{owner: owner, op: op, identity: identity, format: style, base: base, mapped: mapped}
+		v := &analysisView{scope: in.scope, owner: owner, op: op, identity: identity, format: style, base: base, mapped: mapped}
 		if op == "bin_diff" {
 			v.second = in.FilePathB
 			v.secondIdentity = resultIdentity(in.FilePathB)

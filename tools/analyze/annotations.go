@@ -52,6 +52,9 @@ func annotationsPath(input AnalyzeInput) (string, error) {
 	if input.AnnotationsPath != "" {
 		return filepath.Abs(input.AnnotationsPath)
 	}
+	if input.scope != globalStorage {
+		return filepath.Join(input.scope.dir(), "annotations.sqlite"), nil
+	}
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
@@ -128,6 +131,9 @@ func openAnnotations(ctx context.Context, input AnalyzeInput, write bool) (*anno
 		return nil, nil
 	}
 	if write {
+		if err := input.scope.init(); err != nil {
+			return nil, err
+		}
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return nil, err
 		}

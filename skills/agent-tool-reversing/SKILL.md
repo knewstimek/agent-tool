@@ -5,28 +5,28 @@ description: Use agent-tool MCP for PE, ELF and Mach-O analysis, multilingual te
 
 # Native binary analysis with agent-tool
 
-Use `analyze` directly when exposed. Otherwise describe just the operation
-you need, then call it through `toolbox` as shown here.
+Use `analyze` directly when exposed. Otherwise use `toolbox` per operation.
 
     toolbox(operation="describe", tool="analyze", compact=true, tool_operation="disassemble")
     toolbox(operation="call", tool="analyze", arguments={...})
 
-Use the examples below when the schema supports them. Only fetch
-`agent_tool_help(topic="analyze/<section>")` for a missing detail or an error.
-Reuse that section. On older servers skip absent options.
+Skip unsupported options. For errors or missing details, fetch
+`agent_tool_help(topic="analyze/<section>")` once and reuse it.
 
 ## Resume a project
 
     {"operation":"project","project":{"name":"demo","action":"open"}}
 
-Open the requested project first. Use files and lookup before rebuilding.
-For new work create once, then register with file_path and optional
-annotations_path. Repeat register to refresh notes and saved result links.
+Default is global. For local work repeat `project={"storage":"local"}` on
+each call. Add name and action only for project operations. Optional root
+defaults to the workspace. Keep files inside it.
+Open first. Check files and lookup. Create once, then register with file_path
+and optional annotations_path. Repeat register to refresh links.
 Use the returned member for index. For mixed text pass top-level
 encoding="utf8,cp949" to index both versions with the same min_length.
 Use batch for shared reads, search for evidence, put for findings or progress.
 Review compare proposals and result_status before reusing prior findings.
-See analyze/project for details. Skip projects for one-off calls.
+See analyze/project. Skip projects for one-off calls.
 
 ## Choose a starting point
 

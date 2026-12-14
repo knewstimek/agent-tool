@@ -15,6 +15,7 @@ import (
 type resultRow map[string]any
 
 type analysisView struct {
+	scope          storageScope
 	name           string
 	owner          *mcp.ServerSession
 	op, id, format string
@@ -89,11 +90,11 @@ func (v *analysisView) matchesSource(path string) bool {
 		(v.second == "" || v.secondIdentity != "" && v.secondIdentity == resultIdentity(v.second))
 }
 
-func lookupView(id string, owner *mcp.ServerSession, path string) (*analysisView, error) {
+func (s storageScope) lookupView(id string, owner *mcp.ServerSession, path string) (*analysisView, error) {
 	savedViews.Lock()
 	var found *analysisView
 	for _, v := range savedViews.list {
-		if v.id == id && v.owner == owner {
+		if v.id == id && v.owner == owner && v.scope == s {
 			found = v
 			break
 		}

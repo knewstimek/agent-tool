@@ -41,10 +41,10 @@ func TestJSONResultPagesAndIsolation(t *testing.T) {
 	if next.Offset != page.Next || next.ID != page.ID || next.Total != 4 {
 		t.Fatal(next)
 	}
-	if _, err := lookupView(page.ID, new(mcp.ServerSession), path); err == nil {
+	if _, err := globalStorage.lookupView(page.ID, new(mcp.ServerSession), path); err == nil {
 		t.Fatal("cross-session access")
 	}
-	if _, err := lookupView(page.ID, nil, rangeFixture(t, []byte("other"))); err == nil {
+	if _, err := globalStorage.lookupView(page.ID, nil, rangeFixture(t, []byte("other"))); err == nil {
 		t.Fatal("wrong path accepted")
 	}
 	if err := os.WriteFile(path, []byte("changed"), 0600); err != nil {

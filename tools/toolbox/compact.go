@@ -216,6 +216,9 @@ func compactInputSchema(encoded []byte, tool, operation string) ([]byte, error) 
 			}
 			filtered[name] = property
 		}
+		if tool == "analyze" && operation != "project" {
+			filtered["project"] = map[string]any{"type": "object", "description": "Optional local storage: {storage: local, root: folder}. See analyze/project."}
+		}
 		if tool == "analyze" && operation == "project" {
 			compactProjectFields(filtered)
 		}

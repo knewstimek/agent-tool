@@ -274,7 +274,7 @@ func (q ResultOptions) combine(v *analysisView, path string, rows []resultRow, i
 	if q.Join == "" && q.Set != "union" && q.Set != "intersection" && q.Set != "difference" {
 		return nil, fmt.Errorf("set requires union, intersection or difference")
 	}
-	other, err := lookupView(q.Other, v.owner, path)
+	other, err := v.scope.lookupView(q.Other, v.owner, path)
 	if err != nil {
 		return nil, err
 	}

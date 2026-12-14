@@ -21,6 +21,7 @@ const (
 
 // AnalyzeInput defines parameters for the static binary analysis tool.
 type AnalyzeInput struct {
+	scope     storageScope
 	Operation string `json:"operation" jsonschema:"Operation: disassemble, instruction_search, dataflow_search, ret_search, project, result_store, identify, pe_info, pe_read, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest,required"`
 	FilePath  string `json:"file_path,omitempty" jsonschema:"Binary file path,required"`
 	Path      string `json:"path,omitempty" jsonschema:"Alias for file_path"`
@@ -52,7 +53,7 @@ type AnalyzeInput struct {
 	MaxResults int    `json:"max_results,omitempty" jsonschema:"Maximum results. annotation_list: Default 50, Max 200. strings: Default 500, Max 2000. pe_info imports: Default 500, Max 100000"`
 	Encoding   string `json:"encoding,omitempty" jsonschema:"strings or project index/batch: ascii (default) or comma-separated charsets. See analyze/strings."`
 
-	Project       *ProjectOptions `json:"project,omitempty" jsonschema:"Create, resume, index or compare project members. See analyze/project."`
+	Project       *ProjectOptions `json:"project,omitempty" jsonschema:"Project actions or storage=local with optional root. See analyze/project."`
 	Store         *StoreOptions   `json:"store,omitempty" jsonschema:"result_store: list, name, save, load, delete or export."`
 	PEOptions     []string        `json:"pe_options,omitempty" jsonschema:"pe_info or bin_diff: structured PE tables. See analyze/pe_tables."`
 	SearchOptions *SearchOptions  `json:"search_options,omitempty" jsonschema:"JSON search window for pattern_search or strings."`
@@ -195,8 +196,8 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 	if !validOperations[op] {
 		return errorResult(fmt.Sprintf("unknown operation: %s (available: %s)", op, allOps))
 	}
-	if (input.Project != nil) != (op == "project") {
-		return errorResult("project requires operation=project")
+	if err := input.bindStorage(ctx, req, op); err != nil {
+		return errorResult(err.Error())
 	}
 	if (input.Store != nil) != (op == "result_store") {
 		return errorResult("store requires operation=result_store and an action")
@@ -240,11 +241,17 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 	if input.FilePath == "" {
 		return errorResult("file_path is required")
 	}
-	resolvedPath, err := common.ResolveRequestPath(ctx, req, input.FilePath)
+	resolvedPath, err := input.scope.resolve(ctx, req, input.FilePath)
 	if err != nil {
 		return errorResult(fmt.Sprintf("cannot resolve file_path: %v", err))
 	}
 	input.FilePath = resolvedPath
+	if input.scope != globalStorage && input.PDBPath != "" && input.PDBPath != "none" {
+		input.PDBPath, err = input.scope.resolve(ctx, req, input.PDBPath)
+		if err != nil {
+			return errorResult(fmt.Sprintf("cannot resolve pdb_path: %v", err))
+		}
+	}
 	if input.IL2CPPSignatures != "" {
 		if input.IL2CPPScript != "" && input.IL2CPPScript != input.IL2CPPSignatures {
 			return errorResult("use either il2cpp_signatures or il2cpp_script, not conflicting values")
@@ -252,20 +259,20 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 		input.IL2CPPScript = input.IL2CPPSignatures
 	}
 	if input.IL2CPPScript != "" && input.IL2CPPScript != "none" {
-		input.IL2CPPScript, err = common.ResolveRequestPath(ctx, req, input.IL2CPPScript)
+		input.IL2CPPScript, err = input.scope.resolve(ctx, req, input.IL2CPPScript)
 		if err != nil {
 			return errorResult(fmt.Sprintf("cannot resolve il2cpp_script: %v", err))
 		}
 	}
 	input.IL2CPPSignatures = input.IL2CPPScript
 	if input.AnnotationsPath != "" {
-		input.AnnotationsPath, err = common.ResolveRequestPath(ctx, req, input.AnnotationsPath)
+		input.AnnotationsPath, err = input.scope.resolve(ctx, req, input.AnnotationsPath)
 		if err != nil {
 			return errorResult(fmt.Sprintf("cannot resolve annotations_path: %v", err))
 		}
 	}
 	if input.FilePathB != "" {
-		input.FilePathB, err = common.ResolveRequestPath(ctx, req, input.FilePathB)
+		input.FilePathB, err = input.scope.resolve(ctx, req, input.FilePathB)
 		if err != nil {
 			return errorResult(fmt.Sprintf("cannot resolve file_path_b: %v", err))
 		}
@@ -338,7 +345,7 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 		if input.Store.Output != "" {
 			opts := *input.Store
 			input.Store = &opts
-			input.Store.Output, err = common.ResolveRequestPath(ctx, req, input.Store.Output)
+			input.Store.Output, err = input.scope.resolve(ctx, req, input.Store.Output)
 			if err != nil {
 				return errorResult(err.Error())
 			}

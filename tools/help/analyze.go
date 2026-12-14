@@ -186,6 +186,22 @@ Register binary versions, reuse an index and resume a named local project.
   analyze(operation="project", project={"name":"demo","action":"lookup",
           "member":1,"kind":"string","query":"version"})
 
+  Storage is global by default. To keep data in a portable folder:
+    analyze(operation="project", project={"name":"demo","action":"create",
+            "storage":"local","root":"case"})
+    analyze(operation="project", file_path="app.exe", project={"name":"demo",
+            "action":"register","storage":"local","root":"case"})
+    analyze(operation="annotation_list", file_path="app.exe",
+            project={"storage":"local","root":"case"})
+
+  Repeat storage and root on each call, including result IDs and layout reads.
+  Outside operation=project supply only these two project fields. root defaults
+  to the workspace. Relative files resolve inside root. Keep sources and
+  custom annotation paths there. Projects in one root share annotations,
+  saved results and layouts. Separate roots isolate them. No automatic import.
+  Move the folder with its hidden .agent-tool directory between sessions.
+  The shared analysis cache stays global. See result_store for named copies.
+
   Keep name and action inside project. list needs no name. open or summary
   returns counts, recent records, last progress and next tasks. files lists
   versions. Use the returned member, never assume an ID. Only register
@@ -277,8 +293,8 @@ Manage session results, opt into reusable local copies or export all rows.
   Supply file_path_b for comparisons. Changed sources cannot be restored.
   list shows session results, disk copies for this file and shared layouts.
   Use max_results and result_offset for long lists. delete takes either
-  result_id for the session or name for disk. Disk copies in the user's
-  configuration directory survive restarts. Names and paths cannot overwrite.
+  result_id for the session or name for disk. Disk copies survive restarts.
+  Use the same project.storage and root for local copies. No overwrites.
 
   Save a layout with store={"action":"save","kind":"layout","name":"pair"}
   and reads=[{"types":"u16,u16","stride":8}]. Use kind=layout to load
@@ -863,7 +879,8 @@ Save, list and delete your own labels/comments on instructions, functions and de
 
   Database: pass the SAME annotations_path to every annotation operation and to
   the disassemble/decompile calls that should show the notes. Omitted, it is
-  <user config dir>/agent-tool/analysis-annotations.sqlite. Reads never create
+  <user config dir>/agent-tool/analysis-annotations.sqlite globally or
+  .agent-tool/annotations.sqlite under a local root. Reads never create
   it. Records are scoped by the binary's SHA-256: a moved or copied file keeps
   its notes, a modified build does not inherit them. Keep private notes outside
   tracked/public files.

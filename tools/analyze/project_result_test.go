@@ -31,7 +31,7 @@ func TestProjectResultEvidence(t *testing.T) {
 		}
 		return hash
 	}
-	archive, err := archiveFile(path, "result", "sample")
+	archive, err := globalStorage.archiveFile(path, "result", "sample")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestProjectResultEvidence(t *testing.T) {
 		t.Fatal("each revision must retain its own archive hash")
 	}
 
-	db, err := openProjectDB(t.Context())
+	db, err := globalStorage.openProjectDB(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

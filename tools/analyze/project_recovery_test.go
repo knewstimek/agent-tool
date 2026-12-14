@@ -8,7 +8,7 @@ import (
 
 func TestProjectRecovery(t *testing.T) {
 	if os.Getenv("AGENT_TEST_DB_INTERRUPTION") == "yes" {
-		db, err := openProjectDB(t.Context())
+		db, err := globalStorage.openProjectDB(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -30,7 +30,7 @@ func TestProjectRecovery(t *testing.T) {
 	q.Key = "one"
 	q.Record = &ProjectRecord{Session: "review", State: "open", Text: "check"}
 	projectCall(t, q)
-	db, err := openProjectDB(t.Context())
+	db, err := globalStorage.openProjectDB(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestProjectRecovery(t *testing.T) {
 	q.Action = "index"
 	q.Rebuild = true
 	projectCall(t, q)
-	db, err = openProjectDB(t.Context())
+	db, err = globalStorage.openProjectDB(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

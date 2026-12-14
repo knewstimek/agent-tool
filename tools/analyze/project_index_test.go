@@ -76,7 +76,7 @@ func TestProjectIndex(t *testing.T) {
 	if d["counts"].(map[string]any)["type"] != nil || d["profile"].(map[string]any)["computed_functions"] != float64(0) {
 		t.Fatal(d)
 	}
-	db, err := openProjectDB(t.Context())
+	db, err := globalStorage.openProjectDB(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

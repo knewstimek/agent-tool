@@ -1,7 +1,6 @@
 package analyze
 
 import (
-	"agent-tool/common"
 	"crypto/sha256"
 	"database/sql"
 	"debug/pe"
@@ -102,7 +101,7 @@ func (p *analysisProject) indexSettings(m projectMember) (string, string, error)
 		}
 	} else {
 		var err error
-		path, err = common.ResolveRequestPath(p.ctx, p.req, path)
+		path, err = p.in.scope.resolve(p.ctx, p.req, path)
 		if err != nil {
 			return "", "", err
 		}
@@ -183,6 +182,12 @@ func (p *analysisProject) ensureIndex(m projectMember) (resultRow, error) {
 	symbolSource := ""
 	if p.Symbols != "" {
 		symbolSource = pdb
+		if pdb != "none" {
+			symbolSource, err = p.in.scope.stored(pdb)
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
 	previousSource, _ := previous["symbol_source"].(string)
 	if sameStrings && oldSymbols == sym && previousSource == symbolSource {

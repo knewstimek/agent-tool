@@ -98,6 +98,7 @@ func (p *analysisProject) records() (resultRow, error) {
 			return nil, err
 		}
 		args.FilePath = m.Path
+		args.scope = p.in.scope
 		args.MaxOutputChars = min(p.in.MaxOutputChars-256, defaultAnalyzeOutputChars)
 		args.MaxResults = p.in.MaxResults
 		args.ResultOffset = p.in.ResultOffset
@@ -143,7 +144,7 @@ func (p *analysisProject) records() (resultRow, error) {
 		if err = json.Unmarshal([]byte(raw), &e.Snapshot); err != nil {
 			return nil, err
 		}
-		path, err := archiveFile(member.Path, "result", r.Result)
+		path, err := p.in.scope.archiveFile(member.Path, "result", r.Result)
 		if err != nil {
 			return nil, err
 		}
@@ -221,7 +222,7 @@ func (p *analysisProject) records() (resultRow, error) {
 		}
 		layout := *r.Layout
 		if layout.SavedLayout != "" {
-			layout, err = loadLayout(layout.SavedLayout)
+			layout, err = p.in.scope.loadLayout(layout.SavedLayout)
 			if err != nil {
 				return nil, err
 			}

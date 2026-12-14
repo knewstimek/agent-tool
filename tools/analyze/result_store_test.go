@@ -104,7 +104,7 @@ func TestStoreRestart(t *testing.T) {
 		}
 	}
 	storeCall(t, path, p.ID, StoreOptions{Action: "delete"}, false)
-	if _, err := lookupView(p.ID, nil, path); err == nil {
+	if _, err := globalStorage.lookupView(p.ID, nil, path); err == nil {
 		t.Fatal("session delete failed")
 	}
 	img[len(img)-1]++
@@ -126,7 +126,7 @@ func TestStoreRestart(t *testing.T) {
 		t.Fatal(raw)
 	}
 	storeCall(t, path, "", StoreOptions{Action: "delete", Kind: "layout", Name: "record"}, false)
-	if _, err := loadLayout("record"); err == nil {
+	if _, err := globalStorage.loadLayout("record"); err == nil {
 		t.Fatal("layout delete failed")
 	}
 }
@@ -143,19 +143,19 @@ func TestStorePartialAndSchema(t *testing.T) {
 	if err != nil || !bytes.Contains(data, []byte(`"partial":true`)) {
 		t.Fatal(err, string(data))
 	}
-	dir, err := archiveDir(path, "layout")
+	dir, err := globalStorage.archiveDir(path, "layout")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	bad, _ := archiveFile(path, "layout", "bad")
+	bad, _ := globalStorage.archiveFile(path, "layout", "bad")
 	for _, s := range []string{fmt.Sprintf("{\"Version\":%d}\n{}\n", archiveVersion+1), "{\"Version\":1,\"Kind\":\"layout\",\"Name\":\"bad\"}\n{\"Layout\":{\"types\":\"bogus\"}}\n"} {
 		if err := os.WriteFile(bad, []byte(s), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := loadLayout("bad"); err == nil {
+		if _, err := globalStorage.loadLayout("bad"); err == nil {
 			t.Fatal("accepted invalid layout")
 		}
 	}

@@ -1,7 +1,6 @@
 package analyze
 
 import (
-	"agent-tool/common"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -15,6 +14,8 @@ import (
 )
 
 type ProjectOptions struct {
+	Storage   string         `json:"storage,omitempty" jsonschema:"global (default) or local."`
+	Root      string         `json:"root,omitempty" jsonschema:"Local folder. Defaults to workspace."`
 	Jobs      []ProjectJob   `json:"jobs,omitempty"`
 	Key       string         `json:"key,omitempty"`
 	Revision  int            `json:"revision,omitempty"`
@@ -24,7 +25,7 @@ type ProjectOptions struct {
 	MinLength int            `json:"min_length,omitempty"`
 	Symbols   string         `json:"symbols,omitempty" jsonschema:"Adjacent PDB by default, path or none."`
 	Name      string         `json:"name,omitempty"`
-	Action    string         `json:"action"`
+	Action    string         `json:"action,omitempty"`
 	Member    int64          `json:"member,omitempty"`
 	Parent    int64          `json:"parent,omitempty"`
 	Query     string         `json:"query,omitempty"`
@@ -53,12 +54,21 @@ CREATE INDEX IF NOT EXISTS member_files ON members(project,path,id);
 CREATE TABLE IF NOT EXISTS links(member INTEGER NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(member,kind,key));
 `
 
-func openProjectDB(ctx context.Context) (*sql.DB, error) {
-	base, err := os.UserConfigDir()
-	if err != nil {
-		return nil, err
+func (s storageScope) openProjectDB(ctx context.Context) (*sql.DB, error) {
+	var path string
+	if s == globalStorage {
+		base, err := os.UserConfigDir()
+		if err != nil {
+			return nil, err
+		}
+		path = filepath.Join(base, "agent-tool", "analysis-projects.sqlite")
+	} else {
+		if err := s.init(); err != nil {
+			return nil, err
+		}
+		path = filepath.Join(s.dir(), "project.sqlite")
 	}
-	path := filepath.Join(base, "agent-tool", "analysis-projects.sqlite")
+	var err error
 	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, err
 	}
@@ -126,7 +136,17 @@ func handleProject(ctx context.Context, req *mcp.CallToolRequest, in AnalyzeInpu
 	}
 	in.MaxResults = min(500, in.MaxResults)
 	start := time.Now()
-	db, err := openProjectDB(ctx)
+	if in.scope != globalStorage && opt.Action != "create" {
+		if _, err := os.Stat(filepath.Join(in.scope.dir(), "project.sqlite")); os.IsNotExist(err) {
+			if opt.Action == "list" {
+				return successResult(`{"offset":0,"rows":[]}`)
+			}
+			return errorResult("no local project database at project.root; create a project first")
+		} else if err != nil {
+			return errorResult(err.Error())
+		}
+	}
+	db, err := in.scope.openProjectDB(ctx)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -231,7 +251,12 @@ func (p *analysisProject) member(id int64) (projectMember, error) {
 	if err != nil {
 		return m, fmt.Errorf("unknown project member %d: %w", id, err)
 	}
-	return m, nil
+	m.Path, err = p.in.scope.restore(m.Path)
+	if err != nil {
+		return m, err
+	}
+	m.Notes, err = p.in.scope.restore(m.Notes)
+	return m, err
 }
 func (p *analysisProject) summary() (resultRow, error) {
 	var files, versions, hashes, annotations, results int
@@ -247,17 +272,21 @@ func (p *analysisProject) summary() (resultRow, error) {
 }
 
 func (p *analysisProject) register() (resultRow, error) {
-	path, err := common.ResolveRequestPath(p.ctx, p.req, p.in.FilePath)
+	path, err := p.in.scope.resolve(p.ctx, p.req, p.in.FilePath)
 	if err != nil {
 		return nil, err
 	}
 	if !commonAllowAnnotationPath(path) {
 		return nil, fmt.Errorf("binary symlink not allowed")
 	}
-	in := AnalyzeInput{FilePath: path}
+	pathKey, err := p.in.scope.stored(path)
+	if err != nil {
+		return nil, err
+	}
+	in := AnalyzeInput{FilePath: path, scope: p.in.scope}
 	if p.in.AnnotationsPath == "" {
 		var previous string
-		err = p.db.QueryRowContext(p.ctx, "SELECT notes FROM members WHERE project=? AND path=? ORDER BY id DESC LIMIT 1", p.Name, path).Scan(&previous)
+		err = p.db.QueryRowContext(p.ctx, "SELECT notes FROM members WHERE project=? AND path=? ORDER BY id DESC LIMIT 1", p.Name, pathKey).Scan(&previous)
 		if err != nil && err != sql.ErrNoRows {
 			return nil, err
 		}
@@ -265,17 +294,27 @@ func (p *analysisProject) register() (resultRow, error) {
 		if err != nil {
 			return nil, err
 		}
-		if previous != "" && previous != def {
-			in.AnnotationsPath = previous
+		if previous != "" {
+			resolved, err := p.in.scope.restore(previous)
+			if err != nil {
+				return nil, err
+			}
+			if resolved != def {
+				in.AnnotationsPath = resolved
+			}
 		}
 	}
 	if p.in.AnnotationsPath != "" {
-		in.AnnotationsPath, err = common.ResolveRequestPath(p.ctx, p.req, p.in.AnnotationsPath)
+		in.AnnotationsPath, err = p.in.scope.resolve(p.ctx, p.req, p.in.AnnotationsPath)
 		if err != nil {
 			return nil, err
 		}
 	}
 	notes, err := annotationsPath(in)
+	if err != nil {
+		return nil, err
+	}
+	notes, err = p.in.scope.stored(notes)
 	if err != nil {
 		return nil, err
 	}
@@ -306,7 +345,7 @@ func (p *analysisProject) register() (resultRow, error) {
 	defer tx.Rollback()
 	var id, parent int64
 	var hash, oldNotes string
-	err = tx.QueryRowContext(p.ctx, "SELECT id,digest,notes,parent FROM members WHERE project=? AND path=? ORDER BY id DESC LIMIT 1", p.Name, path).Scan(&id, &hash, &oldNotes, &parent)
+	err = tx.QueryRowContext(p.ctx, "SELECT id,digest,notes,parent FROM members WHERE project=? AND path=? ORDER BY id DESC LIMIT 1", p.Name, pathKey).Scan(&id, &hash, &oldNotes, &parent)
 	if err != nil && err != sql.ErrNoRows {
 		return nil, err
 	}
@@ -319,7 +358,7 @@ func (p *analysisProject) register() (resultRow, error) {
 		if p.Parent != 0 {
 			parent = p.Parent
 		}
-		if err = tx.QueryRowContext(p.ctx, "INSERT INTO members(project,path,digest,notes,parent) VALUES(?,?,?,?,?) RETURNING id", p.Name, path, digest, notes, parent).Scan(&id); err != nil {
+		if err = tx.QueryRowContext(p.ctx, "INSERT INTO members(project,path,digest,notes,parent) VALUES(?,?,?,?,?) RETURNING id", p.Name, pathKey, digest, notes, parent).Scan(&id); err != nil {
 			return nil, err
 		}
 	}
@@ -353,7 +392,7 @@ func (p *analysisProject) register() (resultRow, error) {
 			return nil, err
 		}
 	}
-	dir, err := archiveDir(path, "result")
+	dir, err := p.in.scope.archiveDir(path, "result")
 	if err != nil {
 		return nil, err
 	}

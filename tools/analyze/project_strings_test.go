@@ -114,7 +114,7 @@ func TestConcurrentIndexSettings(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	db, err := openProjectDB(t.Context())
+	db, err := globalStorage.openProjectDB(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
