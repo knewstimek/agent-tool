@@ -21,7 +21,7 @@ const (
 
 // AnalyzeInput defines parameters for the static binary analysis tool.
 type AnalyzeInput struct {
-	Operation string `json:"operation" jsonschema:"Operation: disassemble, instruction_search, dataflow_search, ret_search, pe_info, pe_read, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest,required"`
+	Operation string `json:"operation" jsonschema:"Operation: disassemble, instruction_search, dataflow_search, ret_search, identify, pe_info, pe_read, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest,required"`
 	FilePath  string `json:"file_path,omitempty" jsonschema:"Binary file path,required"`
 	Path      string `json:"path,omitempty" jsonschema:"Alias for file_path"`
 
@@ -141,6 +141,7 @@ var validOperations = map[string]bool{
 	"instruction_search": true,
 	"dataflow_search":    true,
 	"ret_search":         true,
+	"identify":           true,
 	"pe_info":            true,
 	"pe_read":            true,
 	"elf_info":           true,
@@ -183,7 +184,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input AnalyzeInput) (
 
 func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input AnalyzeInput) (*mcp.CallToolResult, AnalyzeOutput, error) {
 	op := strings.ToLower(strings.TrimSpace(input.Operation))
-	allOps := "disassemble, instruction_search, dataflow_search, ret_search, pe_info, pe_read, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest"
+	allOps := "disassemble, instruction_search, dataflow_search, ret_search, identify, pe_info, pe_read, elf_info, macho_info, strings, hexdump, pattern_search, entropy, bin_diff, resource_info, imphash, rich_header, overlay_detect, dwarf_info, xref, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, vtable_scan, decompile, type_info, annotation_set, annotation_list, annotation_delete, annotation_batch, annotation_suggest"
 	if op == "" {
 		return errorResult("operation is required (" + allOps + ")")
 	}
@@ -311,6 +312,9 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 		}
 		input.OutputFormat = "json"
 	}
+	if op == "identify" {
+		input.OutputFormat = "json"
+	}
 	page := input
 	owner := common.ToolSession(ctx)
 	if req != nil && req.Session != nil {
@@ -348,6 +352,8 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 		result, err = opRetSearch(input)
 	case "pe_read":
 		result, err = opPERead(input)
+	case "identify":
+		err = identifyImage(input)
 	case "pe_info":
 		if input.PEOptions != nil {
 			err = structuredPE(input)

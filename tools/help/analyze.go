@@ -513,6 +513,11 @@ Read little-endian records by PE address or raw file offset.
   A failed read sets partial. For other operations, use rows on a saved
   result to select a subset first, then from_result with the new ID.
 
+## identify
+Identify a file and summarize PE languages and resource kinds.
+  analyze(operation="identify", file_path="sample.exe")
+  JSON reports PE, ELF, Mach-O or unknown. See pe_tables for localized text.
+
 ## pe_tables
 Select structured PE tables or compare matching rows between files.
   analyze(operation="pe_info", file_path="sample.exe",
@@ -523,7 +528,12 @@ Select structured PE tables or compare matching rows between files.
   pe_options implies JSON. Choose all or any of dos, coff, optional,
   sections, directories, imports, delay, iat, exports, exceptions,
   relocations, tls, debug, load_config, certificates, resources, validation,
-  clr. Use result_options to filter by table and key or group by change.
+  clr, overview or translations. Filter by table/key or group by change.
+  translations reads string blocks, dialogs, menus, manifests and messages.
+  Compare language IDs using source and item. status is present, empty,
+  missing or error. duplicate_of points to the first equal text in that
+  language. Missing is relative to all language IDs found in the image.
+  bin_diff with pe_options=["translations"] compares by item and language.
 
   directories lists presence and size. Certificates use file offsets and
   report metadata only. Signature trust is unchecked. validation checks

@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-var peTables = []string{"dos", "coff", "optional", "sections", "directories", "imports", "delay", "iat", "exports", "exceptions", "relocations", "tls", "debug", "load_config", "certificates", "resources", "validation", "clr"}
+var peTables = []string{"overview", "translations", "dos", "coff", "optional", "sections", "directories", "imports", "delay", "iat", "exports", "exceptions", "relocations", "tls", "debug", "load_config", "certificates", "resources", "validation", "clr"}
 var directoryNames = []string{"exports", "imports", "resources", "exceptions", "certificates", "relocations", "debug", "architecture", "global_ptr", "tls", "load_config", "bound_import", "iat", "delay", "clr", "reserved"}
 
 type peSnapshot struct {
@@ -175,7 +175,11 @@ func (s *peSnapshot) inventory() error {
 			s.issue("section/"+key, fmt.Errorf("section exceeds file or image"))
 		}
 	}
+	if s.want["overview"] && s.dirs[2].VirtualAddress == 0 {
+		s.resourceText(nil)
+	}
 	for i, d := range s.dirs {
+		selected := s.want[directoryNames[i]] || i == 2 && (s.want["translations"] || s.want["overview"])
 		key := directoryNames[i]
 		r := resultRow{"index": i, "size": d.Size, "present": d.VirtualAddress != 0}
 		if i == 4 {
@@ -187,7 +191,7 @@ func (s *peSnapshot) inventory() error {
 		if d.VirtualAddress == 0 && d.Size == 0 {
 			continue
 		}
-		if !s.want[key] && !check && !(s.want["iat"] && (i == 1 || i == 13)) {
+		if !selected && !check && !(s.want["iat"] && (i == 1 || i == 13)) {
 			continue
 		}
 		if d.VirtualAddress == 0 || d.Size == 0 && i != 8 {
@@ -212,7 +216,7 @@ func (s *peSnapshot) inventory() error {
 			s.issue(key, fmt.Errorf("directory is shorter than %d bytes", required))
 			continue
 		}
-		if s.want[key] && i != 0 && i != 1 && i != 12 && i != 13 {
+		if selected && i != 0 && i != 1 && i != 12 && i != 13 {
 			data, e := s.raw(off, d.Size)
 			if e == nil {
 				e = s.directory(i, data)
@@ -298,7 +302,7 @@ func structuredPE(in AnalyzeInput) error {
 	v := in.view
 	v.native = true
 	v.partial = a.partial
-	if v.op == "pe_info" {
+	if v.op == "pe_info" || v.op == "identify" {
 		for _, key := range a.order {
 			row := a.rows[key]
 			var rva uint32
@@ -338,6 +342,16 @@ func structuredPE(in AnalyzeInput) error {
 	sort.Strings(keys)
 	for _, k := range keys {
 		x, y := a.rows[k], b.rows[k]
+		if strings.HasPrefix(k, "translations/") {
+			if x["status"] == "missing" {
+				x = nil
+			}
+			if y["status"] == "missing" {
+				y = nil
+			}
+			delete(x, "duplicate_of")
+			delete(y, "duplicate_of")
+		}
 		if reflect.DeepEqual(x, y) {
 			continue
 		}
@@ -379,6 +393,10 @@ func (s *peSnapshot) directory(i int, b []byte) error {
 		}
 		if len(entries) == 0 && le.Uint32(b[12:]) != 0 {
 			return short
+		}
+		s.resourceText(entries)
+		if !s.want["resources"] {
+			return s.err
 		}
 		bytesLeft := 64 << 20
 		for _, x := range entries {

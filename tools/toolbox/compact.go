@@ -46,7 +46,8 @@ var compactOperationShapes = map[string]map[string]operationShape{
 			fields:   []string{"operation", "file_path", "va", "base_addr", "count", "findings", "register", "query", "reached_only", "max_results", "result_offset", "max_output_chars"},
 			required: []string{"operation", "file_path"},
 		},
-		"pe_read": {fields: []string{"operation", "file_path", "reads", "max_results"}, required: []string{"operation", "file_path"}},
+		"pe_read":  {fields: []string{"operation", "file_path", "reads", "max_results"}, required: []string{"operation", "file_path"}},
+		"identify": fileOnlyAnalyzeShape(),
 		"pe_info": {
 			fields:   []string{"operation", "file_path", "section", "pe_options", "rva", "result_offset", "max_results", "max_output_chars"},
 			required: []string{"operation", "file_path"},
