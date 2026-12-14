@@ -120,7 +120,8 @@ func TestIncrementalProject(t *testing.T) {
 	}
 	q.Action = "compare"
 	ch := projectCall(t, q)
-	if ch["counts"].(map[string]any)["changed"] == nil || ch["counts"].(map[string]any)["affected"] == nil {
+	counts := ch["counts"].(map[string]any)
+	if (counts["changed"] == nil && counts["review"] == nil) || counts["affected"] == nil {
 		t.Fatal(ch["counts"])
 	}
 	q.Action = "lookup"

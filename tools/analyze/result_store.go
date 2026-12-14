@@ -220,7 +220,7 @@ func rowByteSize(v *analysisView) int {
 
 func listArchives(owner *mcp.ServerSession, in AnalyzeInput) (string, error) {
 	var rows []resultRow
-	key := fileIdentity(in.FilePath)
+	key := resultIdentity(in.FilePath)
 	savedViews.Lock()
 	views := append([]*analysisView(nil), savedViews.list...)
 	savedViews.Unlock()
@@ -373,7 +373,7 @@ func manageResults(owner *mcp.ServerSession, in AnalyzeInput) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			if v.identity != fileIdentity(in.FilePath) || v.second != "" && v.secondIdentity != fileIdentity(v.second) {
+			if !v.matchesSource(in.FilePath) {
 				return "", fmt.Errorf("source changed")
 			}
 			h.Operation = v.op
@@ -435,9 +435,9 @@ func manageResults(owner *mcp.ServerSession, in AnalyzeInput) (string, error) {
 		if h.SecondDigest != "" && in.FilePathB == "" {
 			return "", fmt.Errorf("supply file_path_b to verify both sources")
 		}
-		v := &analysisView{owner: owner, name: o.Name, identity: fileIdentity(in.FilePath), op: h.Operation, format: h.Format, base: h.Base, mapped: h.Mapped, partial: h.Partial, matched: h.Matched, queried: h.Queried, native: true, second: in.FilePathB}
+		v := &analysisView{owner: owner, name: o.Name, identity: resultIdentity(in.FilePath), op: h.Operation, format: h.Format, base: h.Base, mapped: h.Mapped, partial: h.Partial, matched: h.Matched, queried: h.Queried, native: true, second: in.FilePathB}
 		if v.second != "" {
-			v.secondIdentity = fileIdentity(v.second)
+			v.secondIdentity = resultIdentity(v.second)
 		}
 		digest, err := sourceDigest(in.FilePath)
 		if err != nil {

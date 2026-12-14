@@ -47,7 +47,7 @@ var compactOperationShapes = map[string]map[string]operationShape{
 			required: []string{"operation", "file_path"},
 		},
 		"pe_read":      {fields: []string{"operation", "file_path", "reads", "max_results"}, required: []string{"operation", "file_path"}},
-		"project":      {fields: []string{"operation", "project", "file_path", "annotations_path", "max_results", "result_offset", "max_output_chars"}, required: []string{"operation", "project"}},
+		"project":      {fields: []string{"operation", "project", "file_path", "annotations_path", "encoding", "max_results", "result_offset", "max_output_chars"}, required: []string{"operation", "project"}},
 		"result_store": {fields: []string{"operation", "file_path", "file_path_b", "reads", "result_id", "store", "result_offset", "max_results", "max_output_chars"}, required: []string{"operation", "file_path", "store"}},
 		"identify":     fileOnlyAnalyzeShape(),
 		"pe_info": {
@@ -136,6 +136,7 @@ var compactOperationShapes = map[string]map[string]operationShape{
 func compactProjectFields(fields map[string]any) {
 	for key, description := range map[string]string{
 		"file_path":        "Binary for register.",
+		"encoding":         "index or batch: comma-separated charsets.",
 		"annotations_path": "Existing annotations for register.",
 		"max_results":      "Page rows, default 50, max 500.",
 		"result_offset":    "Next row index.",

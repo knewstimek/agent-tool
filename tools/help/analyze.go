@@ -149,7 +149,9 @@ Choose JSON rows, page a saved result or use its addresses in another analysis.
   Annotation operations keep their own JSON and IDs. Other operations return
   rows, total, offset and a temporary result_id. Report rows may contain
   section, field/value or text. Join long values in part order while more
-  is true. partial means the underlying analysis or collection was limited.
+  is true. strings queries reassemble fragments before filtering, grouping
+  or joining. Selecting a fragment selects the whole run once. Joins use
+  the first fragment index. partial means input or collection was limited.
 
   To page, repeat operation and file_path with result_id and result_offset
   set to next_offset. No next_offset means the last page. max_results and
@@ -193,7 +195,11 @@ Register binary versions, reuse an index and resume a named local project.
   path set parent to an older member. links accepts member and optional kind
   annotation or result. Source annotations and saved results stay independent.
 
-  index: min_length is the ASCII minimum (default 4, first 4096 bytes shown).
+  index: project.min_length counts characters (default 4). Supply top-level
+  encoding="utf8,cp949" to index multiple encodings separately (default ascii).
+  lookup searches previews up to 4096 UTF-8 bytes. compare uses full text.
+  Compare string snapshots with the same tool, min_length and encoding list.
+  Re-index legacy truncated snapshots before comparing them.
   symbols accepts a PDB path or none. Default checks the adjacent same-stem PDB.
   Re-run index after settings or symbols change. Set rebuild=true to recompute.
   clear_index removes derived data for this member. lookup searches the indexed
@@ -226,6 +232,9 @@ Keep evidence, types, session progress and repeatable queries in a project.
   records first. history lists revisions. search spans files, index rows,
   annotations, saved result links and current records. Narrow by kind or
   member. Use records with key to reopen one current record.
+  For named results, records and history compare result_snapshot against
+  the last registration. Refresh with register. Check result_status for
+  linked, replaced, missing or unverified (older records).
   Optional record fields: title, related (record keys), annotation (linked
   annotation ID), result (linked saved name), target (address, name or key).
     finding: text, source, state fact or hypothesis, evidence strings or
@@ -246,7 +255,7 @@ Run up to 16 lookups on a shared member index and pass rows by job ID.
           {"id":"match","kind":"function","from":"names",
            "from_key":"va","match":"va","max_results":10}]})
 
-  Uses index options and refreshes the current source as needed. Each job
+  Inherits index settings unless overridden and checks the source. Each job
   accepts kind and query as in lookup. from alone filters a prior job.
   With from_key and match, match the prior field to a field in this job.
   Jobs consume full matches even when summary hides rows. Limit output with
@@ -667,7 +676,7 @@ Select structured PE tables or compare matching rows between files.
   translations reads string blocks, dialogs, menus, manifests and messages.
   Compare language IDs using source and item. status is present, empty,
   missing or error. duplicate_of points to the first equal text in that
-  language. Missing is relative to all language IDs found in the image.
+  language. Missing compares languages within each text resource type.
   bin_diff with pe_options=["translations"] compares by item and language.
 
   directories lists presence and size. Certificates use file offsets and

@@ -9,13 +9,17 @@ import (
 )
 
 type indexedItem struct {
-	Key    string `json:"key"`
-	Name   string `json:"name,omitempty"`
-	Digest string `json:"digest,omitempty"`
-	VA     string `json:"va,omitempty"`
-	RVA    string `json:"rva,omitempty"`
-	Size   int    `json:"size,omitempty"`
-	Value  string `json:"value,omitempty"`
+	function  bool
+	Encoding  string `json:"encoding,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
+	Length    int64  `json:"length,omitempty"`
+	Key       string `json:"key"`
+	Name      string `json:"name,omitempty"`
+	Digest    string `json:"digest,omitempty"`
+	VA        string `json:"va,omitempty"`
+	RVA       string `json:"rva,omitempty"`
+	Size      int    `json:"size,omitempty"`
+	Value     string `json:"value,omitempty"`
 }
 type itemChange struct {
 	Before     *indexedItem `json:"before,omitempty"`
@@ -70,7 +74,9 @@ func matchItems(old, newer []*indexedItem) []itemChange {
 				reason = "unique matching name"
 			case 3:
 				y = byKey[x.Key]
-				if y != nil && x.Name != "" && y.Name != "" && x.Name != y.Name {
+				if y != nil && x.function && (x.Name == "" || y.Name == "" || oldNames[x.Name] > 1 || len(byName[y.Name]) > 1) {
+					state, reason, confidence = "review", "address alone is ambiguous", "low"
+				} else if y != nil && x.Name != "" && y.Name != "" && x.Name != y.Name {
 					state, reason, confidence = "review", "different names at same key", "low"
 				}
 			}
@@ -135,9 +141,16 @@ func (p *analysisProject) loadItems(tx *sql.Tx, id int64, kind string) ([]*index
 			return nil, err
 		}
 		x.Key = key
+		x.function = kind == "function"
 		if kind != "function" {
 			if kind == "string" {
-				x.Digest = functionDigest(kind, []byte(x.Value))
+				if x.Truncated && x.Digest == "" {
+					return nil, fmt.Errorf("legacy truncated text in member %d, rebuild its index", id)
+				}
+				if x.Digest == "" {
+					x.Digest = functionDigest(kind, []byte(x.Value))
+				}
+				x.Digest = x.Encoding + ":" + x.Digest
 			} else {
 				x.Digest = functionDigest(kind, []byte(body))
 			}
@@ -174,6 +187,21 @@ func (p *analysisProject) compare() (resultRow, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
+	if kind == "string" {
+		var compatible int
+		err = tx.QueryRowContext(p.ctx, `SELECT a.engine=b.engine AND a.minlen=b.minlen AND
+ coalesce(json_extract(a.summary,'$.encoding'),'ascii')=coalesce(json_extract(b.summary,'$.encoding'),'ascii')
+ FROM index_state a,index_state b WHERE a.member=? AND b.member=?`, src.ID, dst.ID).Scan(&compatible)
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("index both members before comparing")
+		}
+		if err != nil {
+			return nil, err
+		}
+		if compatible == 0 {
+			return nil, fmt.Errorf("incompatible string indexes, re-index both with the same tool, min_length and encoding")
+		}
+	}
 	a, err := p.loadItems(tx, src.ID, kind)
 	if err != nil {
 		return nil, err

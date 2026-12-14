@@ -50,7 +50,7 @@ type AnalyzeInput struct {
 	// strings parameters
 	MinLength  int    `json:"min_length,omitempty" jsonschema:"Minimum string length for strings operation. Default: 4"`
 	MaxResults int    `json:"max_results,omitempty" jsonschema:"Maximum results. annotation_list: Default 50, Max 200. strings: Default 500, Max 2000. pe_info imports: Default 500, Max 100000"`
-	Encoding   string `json:"encoding,omitempty" jsonschema:"strings: ascii (default) or comma-separated charsets. See analyze/strings."`
+	Encoding   string `json:"encoding,omitempty" jsonschema:"strings or project index/batch: ascii (default) or comma-separated charsets. See analyze/strings."`
 
 	Project       *ProjectOptions `json:"project,omitempty" jsonschema:"Create, resume, index or compare project members. See analyze/project."`
 	Store         *StoreOptions   `json:"store,omitempty" jsonschema:"result_store: list, name, save, load, delete or export."`

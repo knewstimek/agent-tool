@@ -16,7 +16,7 @@ func joinKey(row resultRow, fields []string) string {
 	encoded, _ := json.Marshal(vals)
 	return string(encoded)
 }
-func (q ResultOptions) joinRows(v *analysisView, left, right []resultRow, ids []int) []resultRow {
+func (q ResultOptions) joinRows(v *analysisView, left, right []resultRow, ids, rightIDs []int) []resultRow {
 	index := map[string][]int{}
 	for i, r := range right {
 		if key := joinKey(r, q.RightKeys); key != "" {
@@ -38,6 +38,9 @@ func (q ResultOptions) joinRows(v *analysisView, left, right []resultRow, ids []
 			row := resultRow{"left_index": source, "right_index": nil, "left": map[string]any(l), "right": nil}
 			if j >= 0 {
 				row["right_index"] = j
+				if rightIDs != nil {
+					row["right_index"] = rightIDs[j]
+				}
 				row["right"] = map[string]any(right[j])
 			}
 			data, _ := json.Marshal(row)

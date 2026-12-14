@@ -97,6 +97,10 @@ func prepareAnalysis(in *AnalyzeInput, op string, owner *mcp.ServerSession) (*an
 	if !relative && format != "json" && !strings.HasPrefix(strings.ToLower(in.TargetEndVA), "rva:") {
 		return nil, nil
 	}
+	var identity string
+	if format == "json" {
+		identity = resultIdentity(in.FilePath)
+	}
 	base, mapped := analysisBase(in.FilePath)
 	if op == "ret_search" && in.BaseAddr != "" {
 		var err error
@@ -161,10 +165,10 @@ func prepareAnalysis(in *AnalyzeInput, op string, owner *mcp.ServerSession) (*an
 		if style != "va" && style != "rva" && style != "both" {
 			return nil, fmt.Errorf("address_format must be va, rva or both")
 		}
-		v := &analysisView{owner: owner, op: op, identity: fileIdentity(in.FilePath), format: style, base: base, mapped: mapped}
+		v := &analysisView{owner: owner, op: op, identity: identity, format: style, base: base, mapped: mapped}
 		if op == "bin_diff" {
 			v.second = in.FilePathB
-			v.secondIdentity = fileIdentity(in.FilePathB)
+			v.secondIdentity = resultIdentity(in.FilePathB)
 		}
 		in.view = v
 		if op == "pe_info" {

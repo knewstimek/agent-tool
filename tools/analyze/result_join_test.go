@@ -31,14 +31,14 @@ func TestJoinSelection(t *testing.T) {
 func TestJoinLimits(t *testing.T) {
 	q := ResultOptions{Join: "inner", Keys: []string{"k"}, RightKeys: []string{"k"}}
 	v := &analysisView{}
-	if n := len(q.joinRows(v, []resultRow{{"k": nil}, {}}, []resultRow{{"k": nil}, {}}, nil)); n != 0 {
+	if n := len(q.joinRows(v, []resultRow{{"k": nil}, {}}, []resultRow{{"k": nil}, {}}, nil, nil)); n != 0 {
 		t.Fatal(n)
 	}
 	rows := make([]resultRow, 101)
 	for i := range rows {
 		rows[i] = resultRow{"k": "x"}
 	}
-	if n := len(q.joinRows(v, rows, rows, nil)); n != maxJoinRows || !v.partial {
+	if n := len(q.joinRows(v, rows, rows, nil, nil)); n != maxJoinRows || !v.partial {
 		t.Fatal(n)
 	}
 }

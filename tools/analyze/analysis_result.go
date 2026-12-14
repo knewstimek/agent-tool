@@ -69,19 +69,43 @@ func (v *analysisView) save() {
 	}
 }
 
-func lookupView(id string, owner *mcp.ServerSession, path string) (*analysisView, error) {
+func resultIdentity(path string) string {
 	key := fileIdentity(path)
+	if key == "" {
+		return ""
+	}
+	if generation := resultGeneration(path); generation != "" {
+		return key + "|gen:" + generation
+	}
+	hash, err := sourceDigest(path)
+	if err != nil {
+		return ""
+	}
+	return key + "|sha256:" + hash
+}
+
+func (v *analysisView) matchesSource(path string) bool {
+	return v.identity != "" && v.identity == resultIdentity(path) &&
+		(v.second == "" || v.secondIdentity != "" && v.secondIdentity == resultIdentity(v.second))
+}
+
+func lookupView(id string, owner *mcp.ServerSession, path string) (*analysisView, error) {
 	savedViews.Lock()
-	defer savedViews.Unlock()
+	var found *analysisView
 	for _, v := range savedViews.list {
 		if v.id == id && v.owner == owner {
-			if key == "" || key != v.identity || v.second != "" && fileIdentity(v.second) != v.secondIdentity {
-				return nil, fmt.Errorf("analysis file changed or differs from the saved result; rerun the search")
-			}
-			return v, nil
+			found = v
+			break
 		}
 	}
-	return nil, fmt.Errorf("unknown or expired result_id for this session; rerun the analysis")
+	savedViews.Unlock()
+	if found == nil {
+		return nil, fmt.Errorf("unknown or expired result_id for this session; rerun the analysis")
+	}
+	if !found.matchesSource(path) {
+		return nil, fmt.Errorf("analysis file changed or differs from the saved result; rerun the search")
+	}
+	return found, nil
 }
 
 func (v *analysisView) address(row resultRow, prefix string, va uint64) {
@@ -157,7 +181,7 @@ func (v *analysisView) finish(text string, in AnalyzeInput) error {
 	if err := v.transform(in); err != nil {
 		return err
 	}
-	if v.identity == "" || fileIdentity(in.FilePath) != v.identity || v.second != "" && fileIdentity(v.second) != v.secondIdentity {
+	if !v.matchesSource(in.FilePath) {
 		return fmt.Errorf("file changed during analysis; retry")
 	}
 	var token [16]byte

@@ -189,6 +189,71 @@ func decodeRows(v *analysisView, ids []int) ([]resultRow, error) {
 	}
 	return rows, nil
 }
+
+// A string may span several transport rows. Keep its first physical index
+// for joins, even if a selection points to a continuation on another page.
+func queryRows(v *analysisView, ids []int) ([]resultRow, []int, error) {
+	if v.op != "strings" {
+		rows, err := decodeRows(v, ids)
+		return rows, ids, err
+	}
+	rows, err := decodeRows(v, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	starts := make([]int, len(rows))
+	for i := 0; i < len(rows); i++ {
+		starts[i] = i
+		more, ok := rows[i]["more"].(bool)
+		if !ok || rows[i]["part"] == nil {
+			continue
+		}
+		first := i
+		var value strings.Builder
+		for {
+			part, has := rows[i]["value"].(string)
+			if !has || !ok || fmt.Sprint(rows[i]["part"]) != strconv.Itoa(i-first) {
+				return nil, nil, fmt.Errorf("incomplete string fragments, rerun strings")
+			}
+			starts[i] = first
+			value.WriteString(part)
+			if !more {
+				break
+			}
+			i++
+			if i >= len(rows) {
+				return nil, nil, fmt.Errorf("truncated string fragments, rerun strings")
+			}
+			more, ok = rows[i]["more"].(bool)
+		}
+		rows[first]["value"] = value.String()
+		delete(rows[first], "part")
+		delete(rows[first], "more")
+	}
+	var out []resultRow
+	var indexes []int
+	if ids == nil {
+		for i, start := range starts {
+			if i == start {
+				out = append(out, rows[i])
+				indexes = append(indexes, i)
+			}
+		}
+	} else {
+		seen := map[int]bool{}
+		for _, id := range ids {
+			start := starts[id]
+			if seen[start] {
+				continue
+			}
+			seen[start] = true
+			out = append(out, rows[start])
+			indexes = append(indexes, start)
+		}
+	}
+	return out, indexes, nil
+}
+
 func (q ResultOptions) combine(v *analysisView, path string, rows []resultRow, ids []int) ([]resultRow, error) {
 	if q.Join != "" {
 		if q.Set != "" || q.Join != "inner" && q.Join != "left" || len(q.Keys) == 0 {
@@ -220,12 +285,12 @@ func (q ResultOptions) combine(v *analysisView, path string, rows []resultRow, i
 		return nil, fmt.Errorf("use matching address formats")
 	}
 	v.partial = v.partial || other.partial
-	rhs, err := decodeRows(other, nil)
+	rhs, rightIDs, err := queryRows(other, nil)
 	if err != nil {
 		return nil, err
 	}
 	if q.Join != "" {
-		return q.joinRows(v, rows, rhs, ids), nil
+		return q.joinRows(v, rows, rhs, ids, rightIDs), nil
 	}
 	right := map[string]bool{}
 	for _, r := range rhs {
@@ -267,7 +332,7 @@ func (v *analysisView) transform(in AnalyzeInput) error {
 	if err != nil {
 		return err
 	}
-	rows, err := decodeRows(v, ids)
+	rows, ids, err := queryRows(v, ids)
 	if err != nil {
 		return err
 	}
@@ -332,7 +397,11 @@ func (v *analysisView) transform(in AnalyzeInput) error {
 		if len(q.Select) > 0 {
 			r = rowProject(r, q.Select)
 		}
-		v.add(r)
+		if val, ok := r["value"].(string); ok && v.op == "strings" && len(val) > defaultAnalyzeOutputChars/2 {
+			v.addText(r, "value", val)
+		} else {
+			v.add(r)
+		}
 		if v.err != nil {
 			return v.err
 		}

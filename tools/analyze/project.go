@@ -365,11 +365,25 @@ func (p *analysisProject) register() (resultRow, error) {
 		if !strings.HasSuffix(entry.Name(), ".atrows") {
 			continue
 		}
-		h, err := readArchive(filepath.Join(dir, entry.Name()), nil)
+		archive := filepath.Join(dir, entry.Name())
+		before, err := entry.Info()
+		if err != nil {
+			return nil, err
+		}
+		h, err := readArchive(archive, nil)
 		if err != nil || h.Kind != "result" || h.Digest != digest {
 			continue
 		}
-		if err = put("result", h.Name, resultRow{"name": h.Name, "operation": h.Operation, "rows": h.Count, "partial": h.Partial, "sha256": digest}); err != nil {
+		hash, err := binarySHA256(p.ctx, archive)
+		if err != nil {
+			return nil, err
+		}
+		after, err := os.Stat(archive)
+		if err != nil || !os.SameFile(before, after) || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
+			return nil, fmt.Errorf("saved result changed during registration, retry")
+		}
+		link := projectResult{Name: h.Name, Operation: h.Operation, Rows: h.Count, Partial: h.Partial, SHA256: digest, SecondSHA256: h.SecondDigest, ArchiveSHA256: hash}
+		if err = put("result", h.Name, link); err != nil {
 			return nil, err
 		}
 	}

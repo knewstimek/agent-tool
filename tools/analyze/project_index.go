@@ -126,41 +126,71 @@ func (p *analysisProject) ensureIndex(m projectMember) (resultRow, error) {
 	if hash != m.Hash {
 		return nil, fmt.Errorf("source changed, register the new version")
 	}
-	pdb, sym, err := p.indexSettings(m)
+	tx, err := p.db.BeginTx(p.ctx, nil)
 	if err != nil {
 		return nil, err
 	}
-	engine := "p3:" + toolIdentity()
+	defer tx.Rollback()
+	var oldEngine, oldSymbols, summary string
+	var oldMin int
+	err = tx.QueryRowContext(p.ctx, "SELECT engine,symbols,minlen,summary FROM index_state WHERE member=?", m.ID).Scan(&oldEngine, &oldSymbols, &oldMin, &summary)
+	if err != nil && err != sql.ErrNoRows {
+		return nil, err
+	}
+	var previous resultRow
+	if err == nil {
+		if err = json.Unmarshal([]byte(summary), &previous); err != nil {
+			return nil, err
+		}
+	}
 	minlen := p.MinLength
+	label := strings.ToLower(strings.TrimSpace(p.in.Encoding))
+	if p.Action == "batch" && previous != nil {
+		if minlen == 0 {
+			minlen = oldMin
+		}
+		if label == "" {
+			label, _ = previous["encoding"].(string)
+		}
+		if p.Symbols == "" {
+			p.Symbols, _ = previous["symbol_source"].(string)
+			if p.Symbols == "" && oldSymbols == "none" && previous["encoding"] == nil {
+				p.Symbols = "none"
+			}
+		}
+	}
 	if minlen == 0 {
 		minlen = 4
 	}
 	if minlen < 1 || minlen > 4096 {
 		return nil, fmt.Errorf("min_length must be 1-4096")
 	}
-	var oldEngine, oldSymbols, summary string
-	var oldMin int
-	err = p.db.QueryRowContext(p.ctx, "SELECT engine,symbols,minlen,summary FROM index_state WHERE member=?", m.ID).Scan(&oldEngine, &oldSymbols, &oldMin, &summary)
-	if err != nil && err != sql.ErrNoRows {
-		return nil, err
+	if label == "" {
+		label = "ascii"
 	}
-	same := oldEngine == engine && !p.Rebuild
-	p.metrics["source_load_us"] = time.Since(start).Microseconds()
-	if same && oldSymbols == sym && oldMin == minlen {
-		var r resultRow
-		if err = json.Unmarshal([]byte(summary), &r); err != nil {
-			return nil, err
-		}
-		p.metrics["cache_hit"] = true
-		p.metrics["storage_bytes"] = r["bytes"]
-		p.metrics["computed_functions"] = 0
-		return r, nil
-	}
-	tx, err := p.db.BeginTx(p.ctx, nil)
+	codecs, label, err := projectCharsets(label)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	pdb, sym, err := p.indexSettings(m)
+	if err != nil {
+		return nil, err
+	}
+	engine := "p4:" + toolIdentity()
+	same := oldEngine == engine && !p.Rebuild
+	sameStrings := same && oldMin == minlen && previous["encoding"] == label
+	p.metrics["source_load_us"] = time.Since(start).Microseconds()
+	symbolSource := ""
+	if p.Symbols != "" {
+		symbolSource = pdb
+	}
+	previousSource, _ := previous["symbol_source"].(string)
+	if sameStrings && oldSymbols == sym && previousSource == symbolSource {
+		p.metrics["cache_hit"] = true
+		p.metrics["storage_bytes"] = previous["bytes"]
+		p.metrics["computed_functions"] = 0
+		return previous, nil
+	}
 	writer, err := tx.PrepareContext(p.ctx, "INSERT INTO items(member,kind,key,body) VALUES(?,?,?,?)")
 	if err != nil {
 		return nil, err
@@ -174,15 +204,22 @@ func (p *analysisProject) ensureIndex(m projectMember) (resultRow, error) {
 		_, err = writer.ExecContext(p.ctx, m.ID, kind, key, string(data))
 		return err
 	}
-	if !same || oldMin != minlen {
+	if !sameStrings {
 		if _, err = tx.ExecContext(p.ctx, "DELETE FROM items WHERE member=? AND kind='string'", m.ID); err != nil {
 			return nil, err
 		}
 		if _, err = tx.ExecContext(p.ctx, "DELETE FROM chunks WHERE member=?", m.ID); err != nil {
 			return nil, err
 		}
-		if err = p.indexProjectStrings(tx, m, engine, minlen, put); err != nil {
-			return nil, err
+		for _, codec := range codecs {
+			if codec.name == "ascii" {
+				err = p.indexProjectStrings(tx, m, engine, minlen, put)
+			} else {
+				err = p.indexEncodedStrings(m, codec, minlen, put)
+			}
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	if !same || oldSymbols != sym {
@@ -196,7 +233,10 @@ func (p *analysisProject) ensureIndex(m projectMember) (resultRow, error) {
 			return nil, err
 		}
 	}
-	result := resultRow{"member": m.ID, "sha256": m.Hash}
+	result := resultRow{"member": m.ID, "sha256": m.Hash, "encoding": label, "min_length": minlen}
+	if symbolSource != "" {
+		result["symbol_source"] = symbolSource
+	}
 	rows, err := tx.QueryContext(p.ctx, "SELECT kind,count(*),sum(length(CAST(body AS BLOB))) FROM items WHERE member=? GROUP BY kind", m.ID)
 	if err != nil {
 		return nil, err
@@ -239,14 +279,14 @@ func (p *analysisProject) indexProjectStrings(tx *sql.Tx, m projectMember, engin
 	defer file.Close()
 	buf := make([]byte, 128<<10)
 	var offset, start int64
-	text := make([]byte, 0, 4096)
+	var run indexedRun
 	flush := func() error {
 		if offset-start >= int64(minLen) {
-			if err := put("string", fmt.Sprintf("%016x", start), resultRow{"offset": start, "length": offset - start, "value": string(text), "truncated": offset-start > int64(len(text))}); err != nil {
+			if err := run.emit(put, "ascii", start, offset); err != nil {
 				return err
 			}
 		}
-		text = text[:0]
+		run.reset()
 		return nil
 	}
 	for {
@@ -269,7 +309,7 @@ func (p *analysisProject) indexProjectStrings(tx *sql.Tx, m projectMember, engin
 					return e
 				}
 				if hit == 1 {
-					_, e = tx.ExecContext(p.ctx, "INSERT INTO items SELECT ?,kind,key,body FROM items WHERE member=? AND kind='string' AND key>=? AND key<?", m.ID, m.Parent, fmt.Sprintf("%016x", offset), fmt.Sprintf("%016x", offset+int64(n)))
+					_, e = tx.ExecContext(p.ctx, "INSERT INTO items SELECT ?,kind,key,body FROM items WHERE member=? AND kind='string' AND length(key)=16 AND key>=? AND key<?", m.ID, m.Parent, fmt.Sprintf("%016x", offset), fmt.Sprintf("%016x", offset+int64(n)))
 					if e != nil {
 						return e
 					}
@@ -286,9 +326,7 @@ func (p *analysisProject) indexProjectStrings(tx *sql.Tx, m projectMember, engin
 		}
 		for _, c := range buf[:n] {
 			if c >= 32 && c <= 126 {
-				if len(text) < 4096 {
-					text = append(text, c)
-				}
+				run.addASCII(c)
 			} else {
 				if err := flush(); err != nil {
 					return err

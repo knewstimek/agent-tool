@@ -13,19 +13,20 @@ you need, then call it through `toolbox` as shown here.
 
 Use the examples below when the schema supports them. Only fetch
 `agent_tool_help(topic="analyze/<section>")` for a missing detail or an error.
-Pick `pe_tables`, `result_options`, `calculations` or `result_store` as needed.
 Reuse that section. On older servers skip absent options.
 
 ## Resume a project
 
     {"operation":"project","project":{"name":"demo","action":"open"}}
 
-Use the requested name. For a new project use create, then register with
-top-level file_path and optional annotations_path. Index the returned
-member before lookup. Use search for evidence, put for findings or progress
-and compare for indexed versions. Review proposed matches. Use batch to
-share an index across queries. See analyze/project for details. Keep
-one-off calls independent of projects.
+Open the requested project first. Use files and lookup before rebuilding.
+For new work create once, then register with file_path and optional
+annotations_path. Repeat register to refresh notes and saved result links.
+Use the returned member for index. For mixed text pass top-level
+encoding="utf8,cp949" to index both versions with the same min_length.
+Use batch for shared reads, search for evidence, put for findings or progress.
+Review compare proposals and result_status before reusing prior findings.
+See analyze/project for details. Skip projects for one-off calls.
 
 ## Choose a starting point
 

@@ -32,6 +32,16 @@ type ProjectRecord struct {
 	Result       string            `json:"result,omitempty"`
 	Request      map[string]any    `json:"request,omitempty"`
 }
+type projectResult struct {
+	Name          string `json:"name"`
+	Operation     string `json:"operation"`
+	Rows          int    `json:"rows"`
+	Partial       bool   `json:"partial"`
+	SHA256        string `json:"sha256"`
+	SecondSHA256  string `json:"second_sha256,omitempty"`
+	ArchiveSHA256 string `json:"archive_sha256"`
+}
+
 type projectEntry struct {
 	Member   int64               `json:"member"`
 	Key      string              `json:"key"`
@@ -39,6 +49,7 @@ type projectEntry struct {
 	Kind     string              `json:"kind"`
 	Body     ProjectRecord       `json:"record"`
 	Note     *analysisAnnotation `json:"note,omitempty"`
+	Snapshot *projectResult      `json:"result_snapshot,omitempty"`
 }
 
 func (p *analysisProject) entry(key string, rev int) (projectEntry, error) {
@@ -58,7 +69,15 @@ func (p *analysisProject) records() (resultRow, error) {
 		if p.Action == "history" {
 			table = "records"
 		}
-		return p.page("SELECT body FROM "+table+" WHERE project=? AND (?=0 OR member=?) AND (?='' OR kind=?) AND (?='' OR key=?) AND instr(lower(body),lower(?))>0 ORDER BY seq DESC", p.Name, p.Member, p.Member, p.Kind, p.Kind, p.Key, p.Key, p.Query)
+		return p.page(`SELECT CASE WHEN json_extract(r.body,'$.record.result') IS NULL THEN r.body
+ ELSE json_set(r.body,'$.result_status',CASE
+   WHEN json_extract(r.body,'$.result_snapshot.archive_sha256') IS NULL THEN 'unverified'
+   WHEN l.body IS NULL THEN 'missing'
+   WHEN json_extract(l.body,'$.archive_sha256') IS NULL THEN 'unverified'
+   WHEN json_extract(r.body,'$.result_snapshot.archive_sha256')=json_extract(l.body,'$.archive_sha256') THEN 'linked'
+   ELSE 'replaced' END) END
+ FROM `+table+` r LEFT JOIN links l ON l.member=r.member AND l.kind='result' AND l.key=json_extract(r.body,'$.record.result')
+ WHERE r.project=? AND (?=0 OR r.member=?) AND (?='' OR r.kind=?) AND (?='' OR r.key=?) AND instr(lower(r.body),lower(?))>0 ORDER BY r.seq DESC`, p.Name, p.Member, p.Member, p.Kind, p.Kind, p.Key, p.Key, p.Query)
 	case "replay":
 		entry, err := p.entry(p.Key, p.Revision)
 		if err != nil {
@@ -94,7 +113,7 @@ func (p *analysisProject) records() (resultRow, error) {
 	if p.Record == nil || strings.TrimSpace(p.Key) == "" || len(p.Key) > 128 || p.Revision < 0 {
 		return nil, fmt.Errorf("put requires key, kind, member and record")
 	}
-	_, err := p.member(p.Member)
+	member, err := p.member(p.Member)
 	if err != nil {
 		return nil, err
 	}
@@ -117,9 +136,23 @@ func (p *analysisProject) records() (resultRow, error) {
 		}
 	}
 	if r.Result != "" {
-		var found int
-		if err := p.db.QueryRowContext(p.ctx, "SELECT 1 FROM links WHERE member=? AND kind='result' AND key=?", p.Member, r.Result).Scan(&found); err != nil {
+		var raw string
+		if err := p.db.QueryRowContext(p.ctx, "SELECT body FROM links WHERE member=? AND kind='result' AND key=?", p.Member, r.Result).Scan(&raw); err != nil {
 			return nil, fmt.Errorf("saved result not linked, refresh registration")
+		}
+		if err = json.Unmarshal([]byte(raw), &e.Snapshot); err != nil {
+			return nil, err
+		}
+		path, err := archiveFile(member.Path, "result", r.Result)
+		if err != nil {
+			return nil, err
+		}
+		if e.Snapshot == nil || e.Snapshot.ArchiveSHA256 == "" || !commonAllowAnnotationPath(path) {
+			return nil, fmt.Errorf("saved result unverified, refresh registration")
+		}
+		hash, err := binarySHA256(p.ctx, path)
+		if err != nil || hash != e.Snapshot.ArchiveSHA256 {
+			return nil, fmt.Errorf("saved result changed or missing, refresh registration")
 		}
 	}
 	if len(r.Related) > 64 {

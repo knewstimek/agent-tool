@@ -304,6 +304,7 @@ func (s *peSnapshot) resourceText(entries []resourceEntry) {
 	failed := map[string]bool{}
 	first := map[string]string{}
 	missing := map[string]string{}
+	locales := map[string]map[string]bool{}
 	budget := 64 << 20
 	for _, x := range entries {
 		langs[x.lang] = true
@@ -316,6 +317,10 @@ func (s *peSnapshot) resourceText(entries []resourceEntry) {
 		default:
 			continue
 		}
+		if locales[x.typeName] == nil {
+			locales[x.typeName] = map[string]bool{}
+		}
+		locales[x.typeName][x.lang] = true
 		source := x.typeName + "/" + x.name
 		key := source + "/" + x.lang
 		if int(x.size) > budget {
@@ -368,13 +373,16 @@ func (s *peSnapshot) resourceText(entries []resourceEntry) {
 		}
 		s.emit("translations", key, r)
 	}
-	if len(missing) > 0 && len(languages) > 100000/len(missing) {
-		s.err = fmt.Errorf("translation comparison exceeds 100000 combinations")
-		return
-	}
+	budget = 100000
 	for full, source := range missing {
+		typ, _, _ := strings.Cut(source, "/")
+		budget -= len(locales[typ])
+		if budget < 0 {
+			s.err = fmt.Errorf("translation comparison exceeds 100000 combinations")
+			return
+		}
 		id := strings.TrimPrefix(full, source+"/")
-		for _, lang := range languages {
+		for lang := range locales[typ] {
 			src := source + "/" + lang
 			key := src + "/" + id
 			if failed[src] || seen[key] {

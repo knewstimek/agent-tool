@@ -2,7 +2,9 @@ package analyze
 
 import (
 	"bytes"
+	"debug/pe"
 	"encoding/binary"
+	"os"
 	"strings"
 	"testing"
 )
@@ -42,6 +44,28 @@ func localizedImage(title string) []byte {
 			le.PutUint32(b[84+16*i:], uint32(len(data)))
 		}
 	})
+}
+func TestTranslationLanguageScope(t *testing.T) {
+	body := append(make([]byte, 22), encodeUTF16LE("Title\x00")...)
+	file, err := os.Open(rangeFixture(t, body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	s := peSnapshot{file: file, f: &pe.File{}, headers: uint32(len(body)), size: int64(len(body)), want: map[string]bool{"translations": true, "overview": true}, rows: map[string]resultRow{}}
+	s.resourceText([]resourceEntry{
+		{typeName: "RT_ICON", name: "1", lang: "0"},
+		{typeName: "RT_DIALOG", name: "2", lang: "1033", size: uint32(len(body))},
+		{typeName: "RT_MANIFEST", name: "1", lang: "1042", size: 1},
+	})
+	if s.err != nil || len(s.rows) != 3 || len(s.rows["overview/image"]["languages"].([]string)) != 3 {
+		t.Fatal(s.err, s.rows)
+	}
+	for _, row := range s.rows {
+		if row["status"] == "missing" {
+			t.Fatal(row)
+		}
+	}
 }
 func TestResourceLabels(t *testing.T) {
 	img := localizedImage("Open")
