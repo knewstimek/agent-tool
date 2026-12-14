@@ -4,6 +4,10 @@ This tracked file is the handoff point for work intentionally deferred to a late
 When resuming, inspect the current implementation and measurements rather than assuming
 the numbers below still match HEAD.
 
+## v1.1.8 PE analysis and result reuse
+
+See the [development checklist (Korean)](docs/plans/v1.1.8.ko.md) for scope, schema estimates, verification and skill updates.
+
 ## CodeGraph accuracy phase 2
 
 Status: deferred after v0.9.5. The embedded semantic graph is useful and stable; the
