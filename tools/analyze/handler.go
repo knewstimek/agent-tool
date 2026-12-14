@@ -52,7 +52,7 @@ type AnalyzeInput struct {
 	MaxResults int    `json:"max_results,omitempty" jsonschema:"Maximum results. annotation_list: Default 50, Max 200. strings: Default 500, Max 2000. pe_info imports: Default 500, Max 100000"`
 	Encoding   string `json:"encoding,omitempty" jsonschema:"strings: ascii (default) or comma-separated charsets. See analyze/strings."`
 
-	Project       *ProjectOptions `json:"project,omitempty" jsonschema:"operation=project. See analyze/project."`
+	Project       *ProjectOptions `json:"project,omitempty" jsonschema:"Create, resume, index or compare project members. See analyze/project."`
 	Store         *StoreOptions   `json:"store,omitempty" jsonschema:"result_store: list, name, save, load, delete or export."`
 	PEOptions     []string        `json:"pe_options,omitempty" jsonschema:"pe_info or bin_diff: structured PE tables. See analyze/pe_tables."`
 	SearchOptions *SearchOptions  `json:"search_options,omitempty" jsonschema:"JSON search window for pattern_search or strings."`
@@ -462,7 +462,7 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 func Register(server *mcp.Server) {
 	common.SafeAddYieldingTool(server, &mcp.Tool{
 		Name:        "analyze",
-		Description: `Inspect PE/ELF/Mach-O files without executing them. Decompile x86/x64 PE/ELF to C. Use disassemble with ranges for filtered x86 listings with context, instruction_search for operand searches (function_summary to see calls in matching functions) pattern_search for bytes and pe_read for typed PE arrays. identify detects file format. pe_options selects PE tables. result_options filters, joins and groups JSON. result_store saves or exports results. Use va or rva. output_format=json returns rows and a result_id for paging or from_result. See agent_tool_help topic="analyze/<operation>".`,
+		Description: `Inspect PE/ELF/Mach-O files without executing them. Decompile x86/x64 PE/ELF to C. Use disassemble with ranges for filtered x86 listings with context, instruction_search for operand searches (function_summary to see calls in matching functions) pattern_search for bytes and pe_read for typed PE arrays. project manages reusable analysis. identify detects file format. pe_options selects PE tables. result_options filters, joins and groups JSON. result_store saves or exports results. Use va or rva. output_format=json returns rows and a result_id for paging or from_result. See agent_tool_help topic="analyze/<operation>".`,
 	}, Handle)
 }
 

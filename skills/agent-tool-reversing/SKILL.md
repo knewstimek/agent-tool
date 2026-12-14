@@ -1,6 +1,6 @@
 ---
 name: agent-tool-reversing
-description: Use agent-tool MCP for PE, ELF and Mach-O analysis, multilingual text, resource comparisons, saved results and statistics. Find references, trace values, decompile or disassemble functions, interpret crash addresses and check live process state.
+description: Use agent-tool MCP for PE, ELF and Mach-O analysis, multilingual text, resource comparisons, saved results, statistics and versioned analysis projects. Find references, trace values, decompile or disassemble functions, interpret crash addresses and check live process state.
 ---
 
 # Native binary analysis with agent-tool
@@ -15,6 +15,17 @@ Use the examples below when the schema supports them. Only fetch
 `agent_tool_help(topic="analyze/<section>")` for a missing detail or an error.
 Pick `pe_tables`, `result_options`, `calculations` or `result_store` as needed.
 Reuse that section. On older servers skip absent options.
+
+## Resume a project
+
+    {"operation":"project","project":{"name":"demo","action":"open"}}
+
+Use the requested name. For a new project use create, then register with
+top-level file_path and optional annotations_path. Index the returned
+member before lookup. Use search for evidence, put for findings or progress
+and compare for indexed versions. Review proposed matches. Use batch to
+share an index across queries. See analyze/project for details. Keep
+one-off calls independent of projects.
 
 ## Choose a starting point
 

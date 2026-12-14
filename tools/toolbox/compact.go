@@ -133,6 +133,28 @@ var compactOperationShapes = map[string]map[string]operationShape{
 	},
 }
 
+func compactProjectFields(fields map[string]any) {
+	for key, description := range map[string]string{
+		"file_path":        "Binary for register.",
+		"annotations_path": "Existing annotations for register.",
+		"max_results":      "Page rows, default 50, max 500.",
+		"result_offset":    "Next row index.",
+		"max_output_chars": "Output budget, 512-131072.",
+		"project":          "See analyze/project for actions and examples.",
+	} {
+		if p, ok := fields[key].(map[string]any); ok {
+			p["description"] = description
+		}
+	}
+	p, _ := fields["project"].(map[string]any)
+	opts, _ := p["properties"].(map[string]any)
+	record, _ := opts["record"].(map[string]any)
+	props, _ := record["properties"].(map[string]any)
+	if props != nil {
+		props["layout"] = map[string]any{"type": "object", "description": "A pe_read layout without an address."}
+	}
+}
+
 func compactInputSchema(encoded []byte, tool, operation string) ([]byte, error) {
 	var schema map[string]any
 	if err := json.Unmarshal(encoded, &schema); err != nil {
@@ -192,6 +214,9 @@ func compactInputSchema(encoded []byte, tool, operation string) ([]byte, error) 
 				return nil, fmt.Errorf("compact schema for %s/%s references unknown field %q", tool, operation, name)
 			}
 			filtered[name] = property
+		}
+		if tool == "analyze" && operation == "project" {
+			compactProjectFields(filtered)
 		}
 		if operationProperty, ok := filtered["operation"].(map[string]any); ok {
 			copyProperty := make(map[string]any, len(operationProperty)+1)

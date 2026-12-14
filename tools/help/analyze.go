@@ -174,6 +174,85 @@ Choose JSON rows, page a saved result or use its addresses in another analysis.
   For filtering, sorting, sets or summaries see result_options.
   For saved names, persistent copies and exports see result_store.
 
+## project
+Register binary versions, reuse an index and resume a named local project.
+  analyze(operation="project", project={"name":"demo","action":"create"})
+  analyze(operation="project", file_path="app.exe",
+          project={"name":"demo","action":"register"})
+  analyze(operation="project", project={"name":"demo","action":"index",
+          "member":1,"profile":true})
+  analyze(operation="project", project={"name":"demo","action":"lookup",
+          "member":1,"kind":"string","query":"version"})
+
+  Keep name and action inside project. list needs no name. open or summary
+  returns counts, recent records, last progress and next tasks. files lists
+  versions. Use the returned member, never assume an ID. Only register
+  needs file_path. Supply annotations_path for an existing custom database.
+  Registration snapshots notes and saved result descriptors. Repeat it to
+  refresh links. Same-path changes create a new member. To relate a different
+  path set parent to an older member. links accepts member and optional kind
+  annotation or result. Source annotations and saved results stay independent.
+
+  index: min_length is the ASCII minimum (default 4, first 4096 bytes shown).
+  symbols accepts a PDB path or none. Default checks the adjacent same-stem PDB.
+  Re-run index after settings or symbols change. Set rebuild=true to recompute.
+  clear_index removes derived data for this member. lookup searches the indexed
+  snapshot with optional query and kind: format, function, symbol, string,
+  type, reference, import or library. Direct call references and instruction
+  counts are x86/x64 estimates. Library hints come from declared module names
+  or symbol prefixes. Check review and evidence before treating them as known.
+
+  compare: index both versions first. Pass member for the newer version
+  and optionally parent. Default kind function. Also accepts symbol, type,
+  string, reference or import. Filter query by unchanged, moved, changed,
+  added, removed, review or affected. Check reason, confidence and review_links.
+  Affected means a direct or indirect caller of a changed function. Proposals
+  never transfer names, types or notes automatically.
+
+  Add profile=true for microsecond timings, cache status and index counts
+  where available. Page with top-level max_results (default 50, max 500)
+  and result_offset=next_offset. See project_records for notes, tasks and
+  saved queries. See project_batch for parallel lookups.
+
+## project_records
+Keep evidence, types, session progress and repeatable queries in a project.
+  analyze(operation="project", project={"name":"demo","action":"put",
+          "member":1,"key":"ui","kind":"finding","record":{"text":"UI title",
+          "state":"hypothesis","source":"review","evidence":["string table"]}})
+  analyze(operation="project", project={"name":"demo","action":"search","query":"UI"})
+
+  put creates a project-wide key. For an update pass the current revision
+  and full replacement record. Keep kind and member fixed. On conflict read
+  records first. history lists revisions. search spans files, index rows,
+  annotations, saved result links and current records. Narrow by kind or
+  member. Use records with key to reopen one current record.
+  Optional record fields: title, related (record keys), annotation (linked
+  annotation ID), result (linked saved name), target (address, name or key).
+    finding: text, source, state fact or hypothesis, evidence strings or
+      annotation. Optional confidence 0-1.
+    struct: target and layout, e.g. {"types":"u16,u32"} or {"saved_layout":"pair"}.
+    enum: target and enum, e.g. {"0":"ready","1":"busy"}.
+    query: request with operation and options, omitting files and session IDs.
+      For pe_read with type_key, give reads with addresses only. The type
+      revision is pinned. action replay takes key and optional revision.
+    task: session label, text and state open or done. tasks lists open tasks.
+    progress: session label, text, target and next. timeline filters on an
+      exact session label in query. Open the project to resume.
+
+## project_batch
+Run up to 16 lookups on a shared member index and pass rows by job ID.
+  analyze(operation="project", project={"name":"demo","action":"batch",
+          "member":1,"jobs":[{"id":"names","kind":"symbol","summary":true},
+          {"id":"match","kind":"function","from":"names",
+           "from_key":"va","match":"va","max_results":10}]})
+
+  Uses index options and refreshes the current source as needed. Each job
+  accepts kind and query as in lookup. from alone filters a prior job.
+  With from_key and match, match the prior field to a field in this job.
+  Jobs consume full matches even when summary hides rows. Limit output with
+  max_chars or max_results. timeout_ms applies to one running job. Inspect
+  status, error, partial and total per job. IDs are local to this batch.
+
 ## result_store
 Manage session results, opt into reusable local copies or export all rows.
   analyze(operation="result_store", file_path="app.exe", store={"action":"list"})

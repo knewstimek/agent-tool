@@ -75,12 +75,44 @@ func openProjectDB(ctx context.Context) (*sql.DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err = db.ExecContext(ctx, projectSchema); err != nil {
+	if err = initProjectDB(ctx, db); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return db, nil
 }
+func initProjectDB(ctx context.Context, db *sql.DB) error {
+	var app, version int
+	if err := db.QueryRowContext(ctx, "PRAGMA application_id").Scan(&app); err != nil {
+		return err
+	}
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
+	if app == 1096044626 && version == 1 {
+		return nil
+	}
+	if app != 0 || version != 0 {
+		return fmt.Errorf("unsupported project database format")
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var count, known int
+	if err = tx.QueryRowContext(ctx, `SELECT count(*),count(*) FILTER(WHERE name IN ('projects','members','links')) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`).Scan(&count, &known); err != nil {
+		return err
+	}
+	if count > 0 && known != 3 {
+		return fmt.Errorf("unrecognized project database")
+	}
+	if _, err = tx.ExecContext(ctx, projectSchema+"PRAGMA application_id=1096044626; PRAGMA user_version=1;"); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func handleProject(ctx context.Context, req *mcp.CallToolRequest, in AnalyzeInput) (*mcp.CallToolResult, AnalyzeOutput, error) {
 	if in.MaxOutputChars < 512 {
 		return errorResult("project requires max_output_chars >= 512")
@@ -223,6 +255,20 @@ func (p *analysisProject) register() (resultRow, error) {
 		return nil, fmt.Errorf("binary symlink not allowed")
 	}
 	in := AnalyzeInput{FilePath: path}
+	if p.in.AnnotationsPath == "" {
+		var previous string
+		err = p.db.QueryRowContext(p.ctx, "SELECT notes FROM members WHERE project=? AND path=? ORDER BY id DESC LIMIT 1", p.Name, path).Scan(&previous)
+		if err != nil && err != sql.ErrNoRows {
+			return nil, err
+		}
+		def, err := annotationsPath(in)
+		if err != nil {
+			return nil, err
+		}
+		if previous != "" && previous != def {
+			in.AnnotationsPath = previous
+		}
+	}
 	if p.in.AnnotationsPath != "" {
 		in.AnnotationsPath, err = common.ResolveRequestPath(p.ctx, p.req, p.in.AnnotationsPath)
 		if err != nil {

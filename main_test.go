@@ -86,10 +86,25 @@ func TestAnalysisSkillCalls(t *testing.T) {
 		if err := json.Unmarshal([]byte(line), &args); err != nil {
 			t.Fatal(err)
 		}
-		args["file_path"] = path
+		if args["operation"] == "project" {
+			created, err := peer.CallTool(t.Context(), &mcp.CallToolParams{Name: "analyze", Arguments: map[string]any{"operation": "project", "project": map[string]any{"name": "demo", "action": "create"}}})
+			if err != nil || created.IsError {
+				t.Fatal(err, created)
+			}
+		} else {
+			args["file_path"] = path
+		}
 		res, err := peer.CallTool(t.Context(), &mcp.CallToolParams{Name: "analyze", Arguments: args})
 		if err != nil || res.IsError {
 			t.Fatalf("%s: %v %v", args["operation"], err, res)
+		}
+		if args["operation"] == "project" {
+			var summary map[string]any
+			if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &summary); err != nil || summary["name"] != "demo" || summary["files"] != float64(0) {
+				t.Fatal(err, summary)
+			}
+			seen["project"] = true
+			continue
 		}
 		var page struct {
 			Total int
@@ -113,7 +128,7 @@ func TestAnalysisSkillCalls(t *testing.T) {
 			seen["statistics"] = true
 		}
 	}
-	for _, op := range []string{"identify", "pe_info", "pe_read", "pattern_search", "strings", "multilingual", "statistics", "result_store"} {
+	for _, op := range []string{"identify", "pe_info", "pe_read", "pattern_search", "strings", "multilingual", "statistics", "result_store", "project"} {
 		if !seen[op] {
 			t.Errorf("no skill example for %s", op)
 		}
