@@ -193,6 +193,7 @@ Filter, group and sort JSON rows or query saved rows without rerunning.
     set: union, intersection or difference with other="<result_id>" from
       the same session, files and address format. keys selects comparison
       fields (default whole row). First occurrence wins in left then right order.
+    derive: add columns before filtering. See calculations.
     filter: all conditions must match (any=true for OR). Use string values
       with eq ne lt le gt ge contains. Missing fields fail except for missing.
       exists and missing omit value. Use dots for objects and array indices
@@ -204,6 +205,28 @@ Filter, group and sort JSON rows or query saved rows without rerunning.
     sort: stable field list, - prefix descending. top limits rows. select
       returns only named fields with literal path keys. Keep addresses to reuse.
   Limit 64 field options combined. See pe_read for source_rows.
+
+## calculations
+Add calculated columns and summarize them with result_options.
+  analyze(operation="strings", file_path="sample.exe",
+          result_options={"derive":[{"name":"ratio","op":"div",
+            "args":["byte_length","chars"]}],"aggregate":["median:ratio","p95:ratio"]})
+
+  derive runs in order. Args are field paths or =literal. Missing and null
+  inputs yield null. Choose add/sub/mul/div, concat, slice (text, start,
+  exclusive end in characters), or if with a filter condition in when and
+  two args for true/false. convert takes value, source unit, target unit
+  (B, KB/MB/GB, KiB/MiB/GiB or ns/us/ms/s/min/h). Division by zero fails.
+  time takes value, unit, source zone, display zone. Use unix_s/ms/us/ns
+  with =UTC, rfc3339 with =offset or wall (YYYY-MM-DD HH:MM:SS) with
+  an explicit zone. Use =Asia/Seoul or =UTC for display. Supply offsets
+  for ambiguous local times. Source columns are preserved.
+
+  Additional aggregate forms: avg:x, median:x, stddev:x (population),
+  p0:x through p100:x (nearest rank), frequency:x (text keys),
+  histogram:x:10 (positive width, lower bound keys), unique:x,
+  null_rate:x and missing_rate:x (fractions of all rows). Numeric results
+  use decimal strings. Empty numeric summaries and rates return null.
 
 ## disassemble
 Disassemble x86 or ARM at a VA or file offset. Use ranges for filtered x86 listings with preceding context.

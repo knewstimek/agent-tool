@@ -11,20 +11,21 @@ import (
 )
 
 type ResultOptions struct {
-	SourceRows []string       `json:"source_rows,omitempty" jsonschema:"pe_read from_result indices or inclusive ranges."`
-	Filter     []RowCondition `json:"filter,omitempty"`
-	Any        bool           `json:"any,omitempty"`
-	Select     []string       `json:"select,omitempty"`
-	Distinct   []string       `json:"distinct,omitempty"`
-	Sort       []string       `json:"sort,omitempty" jsonschema:"Field paths, prefix - for descending."`
-	Top        int            `json:"top,omitempty"`
-	GroupBy    []string       `json:"group_by,omitempty"`
-	Aggregate  []string       `json:"aggregate,omitempty" jsonschema:"count, sum:field, min:field or max:field."`
-	Rows       []string       `json:"rows,omitempty" jsonschema:"Source indices or inclusive ranges, e.g. 0, 3-5."`
-	Set        string         `json:"set,omitempty"`
-	Other      string         `json:"other,omitempty" jsonschema:"Second result_id for union, intersection or difference."`
-	Keys       []string       `json:"keys,omitempty"`
-	Summary    bool           `json:"summary,omitempty" jsonschema:"Save rows but return metadata only."`
+	Derive     []DerivedColumn `json:"derive,omitempty"`
+	SourceRows []string        `json:"source_rows,omitempty" jsonschema:"pe_read from_result indices or inclusive ranges."`
+	Filter     []RowCondition  `json:"filter,omitempty"`
+	Any        bool            `json:"any,omitempty"`
+	Select     []string        `json:"select,omitempty"`
+	Distinct   []string        `json:"distinct,omitempty"`
+	Sort       []string        `json:"sort,omitempty" jsonschema:"Field paths, prefix - for descending."`
+	Top        int             `json:"top,omitempty"`
+	GroupBy    []string        `json:"group_by,omitempty"`
+	Aggregate  []string        `json:"aggregate,omitempty" jsonschema:"count or stat:field. See analyze/calculations."`
+	Rows       []string        `json:"rows,omitempty" jsonschema:"Source indices or inclusive ranges, e.g. 0, 3-5."`
+	Set        string          `json:"set,omitempty"`
+	Other      string          `json:"other,omitempty" jsonschema:"Second result_id for union, intersection or difference."`
+	Keys       []string        `json:"keys,omitempty"`
+	Summary    bool            `json:"summary,omitempty" jsonschema:"Save rows but return metadata only."`
 }
 type RowCondition struct {
 	Field string `json:"field"`
@@ -228,97 +229,13 @@ func (q ResultOptions) combine(v *analysisView, path string, rows []resultRow) (
 	return out, nil
 }
 
-func (q ResultOptions) group(rows []resultRow) ([]resultRow, error) {
-	if len(q.Aggregate) == 0 && len(q.GroupBy) == 0 {
-		return rows, nil
-	}
-	if len(q.Aggregate) == 0 {
-		q.Aggregate = []string{"count"}
-	}
-	used := map[string]bool{}
-	for _, spec := range q.Aggregate {
-		if used[spec] {
-			return nil, fmt.Errorf("duplicate aggregate %s", spec)
-		}
-		used[spec] = true
-		op, field, _ := strings.Cut(spec, ":")
-		if spec != "count" && (field == "" || op != "sum" && op != "min" && op != "max") {
-			return nil, fmt.Errorf("invalid aggregate %q", spec)
-		}
-		for _, k := range q.GroupBy {
-			if k == spec {
-				return nil, fmt.Errorf("group key conflicts with %s", k)
-			}
-		}
-	}
-	var out []resultRow
-	groups := map[string]resultRow{}
-	if len(q.GroupBy) == 0 {
-		r := resultRow{}
-		groups[""] = r
-		out = append(out, r)
-	}
-	for _, r := range rows {
-		k := ""
-		if len(q.GroupBy) > 0 {
-			k = rowKey(r, q.GroupBy)
-		}
-		g := groups[k]
-		if g == nil {
-			g = rowProject(r, q.GroupBy)
-			groups[k] = g
-			out = append(out, g)
-		}
-		for _, spec := range q.Aggregate {
-			if spec == "count" {
-				n, _ := g[spec].(int)
-				g[spec] = n + 1
-				continue
-			}
-			op, key, _ := strings.Cut(spec, ":")
-			x, ok := rowField(r, key)
-			if !ok || x == nil {
-				continue
-			}
-			prev := g[spec]
-			if op == "sum" {
-				n := rowNum(x)
-				if n == nil {
-					return nil, fmt.Errorf("%s needs numeric values", spec)
-				}
-				if prev != nil {
-					n.Add(n, prev.(*big.Rat))
-				}
-				g[spec] = n
-			} else if prev == nil || op == "min" && rowCmp(x, prev) < 0 || op == "max" && rowCmp(x, prev) > 0 {
-				g[spec] = x
-			}
-		}
-	}
-	for _, r := range out {
-		for _, spec := range q.Aggregate {
-			if spec == "count" && r[spec] == nil {
-				r[spec] = 0
-			}
-			if n, ok := r[spec].(*big.Rat); ok {
-				if n.IsInt() {
-					r[spec] = n.Num().String()
-				} else {
-					r[spec] = strings.TrimRight(strings.TrimRight(n.FloatString(n.Denom().BitLen()), "0"), ".")
-				}
-			}
-		}
-	}
-	return out, nil
-}
-
 func (v *analysisView) transform(in AnalyzeInput) error {
 	q := in.ResultOptions
 	if q == nil {
 		return nil
 	}
 	v.queried = true
-	if q.Top < 0 || len(q.Filter)+len(q.Select)+len(q.Sort)+len(q.Distinct)+len(q.GroupBy)+len(q.Aggregate)+len(q.Keys) > 64 {
+	if q.Top < 0 || len(q.Derive)+len(q.Filter)+len(q.Select)+len(q.Sort)+len(q.Distinct)+len(q.GroupBy)+len(q.Aggregate)+len(q.Keys) > 64 {
 		return fmt.Errorf("use nonnegative top and at most 64 field options")
 	}
 	for _, f := range q.Filter {
@@ -338,6 +255,9 @@ func (v *analysisView) transform(in AnalyzeInput) error {
 	}
 	rows, err = q.combine(v, in.FilePath, rows)
 	if err != nil {
+		return err
+	}
+	if err := q.derive(rows); err != nil {
 		return err
 	}
 	kept := rows[:0]
