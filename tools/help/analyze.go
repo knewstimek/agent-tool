@@ -193,6 +193,13 @@ Filter, group and sort JSON rows or query saved rows without rerunning.
     set: union, intersection or difference with other="<result_id>" from
       the same session, files and address format. keys selects comparison
       fields (default whole row). First occurrence wins in left then right order.
+    join: instead of set, try {"join":"left","other":"<id>","keys":["index"]}.
+      Use right_keys for different field names. inner keeps matches, left
+      also keeps unmatched inputs with null right. Keys match exact JSON
+      values. Null and missing keys never match. Duplicate matches expand
+      in left then right order. Use left.field, right.field, left_index and
+      right_index. Check partial for capped inputs or output (10000 rows,
+      8 MiB before filtering). Session, files and address format must match.
     derive: add columns before filtering. See calculations.
     filter: all conditions must match (any=true for OR). Use string values
       with eq ne lt le gt ge contains. Missing fields fail except for missing.

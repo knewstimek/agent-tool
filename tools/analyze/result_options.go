@@ -11,6 +11,8 @@ import (
 )
 
 type ResultOptions struct {
+	Join       string          `json:"join,omitempty" jsonschema:"inner or left using keys and other."`
+	RightKeys  []string        `json:"right_keys,omitempty"`
 	Derive     []DerivedColumn `json:"derive,omitempty"`
 	SourceRows []string        `json:"source_rows,omitempty" jsonschema:"pe_read from_result indices or inclusive ranges."`
 	Filter     []RowCondition  `json:"filter,omitempty"`
@@ -23,7 +25,7 @@ type ResultOptions struct {
 	Aggregate  []string        `json:"aggregate,omitempty" jsonschema:"count or stat:field. See analyze/calculations."`
 	Rows       []string        `json:"rows,omitempty" jsonschema:"Source indices or inclusive ranges, e.g. 0, 3-5."`
 	Set        string          `json:"set,omitempty"`
-	Other      string          `json:"other,omitempty" jsonschema:"Second result_id for union, intersection or difference."`
+	Other      string          `json:"other,omitempty" jsonschema:"Second result_id for set or join."`
 	Keys       []string        `json:"keys,omitempty"`
 	Summary    bool            `json:"summary,omitempty" jsonschema:"Save rows but return metadata only."`
 }
@@ -187,11 +189,24 @@ func decodeRows(v *analysisView, ids []int) ([]resultRow, error) {
 	}
 	return rows, nil
 }
-func (q ResultOptions) combine(v *analysisView, path string, rows []resultRow) ([]resultRow, error) {
-	if q.Set == "" && q.Other == "" {
+func (q ResultOptions) combine(v *analysisView, path string, rows []resultRow, ids []int) ([]resultRow, error) {
+	if q.Join != "" {
+		if q.Set != "" || q.Join != "inner" && q.Join != "left" || len(q.Keys) == 0 {
+			return nil, fmt.Errorf("join requires inner or left, keys and no set")
+		}
+		if len(q.RightKeys) == 0 {
+			q.RightKeys = q.Keys
+		}
+		if len(q.RightKeys) != len(q.Keys) {
+			return nil, fmt.Errorf("right_keys must match keys length")
+		}
+	} else if len(q.RightKeys) != 0 {
+		return nil, fmt.Errorf("right_keys requires join")
+	}
+	if q.Join == "" && q.Set == "" && q.Other == "" {
 		return rows, nil
 	}
-	if q.Set != "union" && q.Set != "intersection" && q.Set != "difference" {
+	if q.Join == "" && q.Set != "union" && q.Set != "intersection" && q.Set != "difference" {
 		return nil, fmt.Errorf("set requires union, intersection or difference")
 	}
 	other, err := lookupView(q.Other, v.owner, path)
@@ -208,6 +223,9 @@ func (q ResultOptions) combine(v *analysisView, path string, rows []resultRow) (
 	rhs, err := decodeRows(other, nil)
 	if err != nil {
 		return nil, err
+	}
+	if q.Join != "" {
+		return q.joinRows(v, rows, rhs, ids), nil
 	}
 	right := map[string]bool{}
 	for _, r := range rhs {
@@ -253,7 +271,7 @@ func (v *analysisView) transform(in AnalyzeInput) error {
 	if err != nil {
 		return err
 	}
-	rows, err = q.combine(v, in.FilePath, rows)
+	rows, err = q.combine(v, in.FilePath, rows, ids)
 	if err != nil {
 		return err
 	}
