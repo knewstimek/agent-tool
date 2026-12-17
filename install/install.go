@@ -15,7 +15,7 @@ import (
 type agentConfig struct {
 	name       string
 	configPath string
-	format     string // "json" or "toml"
+	format     string
 	jsonKey    string // MCP servers key in JSON config
 	skillsDir  string // user skills directory; empty when the agent has no skills
 }
@@ -27,6 +27,11 @@ func getAgents() (map[string]agentConfig, error) {
 		return nil, fmt.Errorf("failed to get home directory: %w", err)
 	}
 	return map[string]agentConfig{
+		"opencode": {
+			name:       "OpenCode",
+			configPath: openCodePath(home),
+			format:     "opencode",
+		},
 		"claude": {
 			name:       "Claude Code",
 			configPath: filepath.Join(home, ".claude", "settings.json"),
@@ -96,7 +101,7 @@ func Run(target string, level ApproveLevel, withSkills bool) error {
 	if target != "" {
 		agent, ok := agents[strings.ToLower(target)]
 		if !ok {
-			return fmt.Errorf("unknown agent: %s (supported: claude, cursor, windsurf, codex)", target)
+			return fmt.Errorf("unknown agent: %s (supported: claude, cursor, windsurf, codex, opencode)", target)
 		}
 		return installForAgent(agent, exePath)
 	}
@@ -106,7 +111,12 @@ func Run(target string, level ApproveLevel, withSkills bool) error {
 	for _, agent := range agents {
 		dir := filepath.Dir(agent.configPath)
 		if _, err := os.Stat(dir); os.IsNotExist(err) {
-			continue // this agent is not installed
+			if agent.format != "opencode" {
+				continue
+			}
+			if _, err := exec.LookPath("opencode"); err != nil {
+				continue
+			}
 		}
 		if err := installForAgent(agent, exePath); err != nil {
 			fmt.Fprintf(os.Stderr, "[%s] failed: %v\n", agent.name, err)
@@ -116,7 +126,7 @@ func Run(target string, level ApproveLevel, withSkills bool) error {
 	}
 
 	if installed == 0 {
-		fmt.Println("No agents detected. Specify a target: agent-tool install [claude|cursor|windsurf|codex]")
+		fmt.Println("No agents detected. Specify a target: agent-tool install [claude|cursor|windsurf|codex|opencode]")
 	}
 	return nil
 }
@@ -133,7 +143,7 @@ func Uninstall(target string, keepSkills bool) error {
 	if target != "" {
 		agent, ok := agents[strings.ToLower(target)]
 		if !ok {
-			return fmt.Errorf("unknown agent: %s (supported: claude, cursor, windsurf, codex)", target)
+			return fmt.Errorf("unknown agent: %s (supported: claude, cursor, windsurf, codex, opencode)", target)
 		}
 		return uninstallFromAgent(agent, keepSkills)
 	}
@@ -158,6 +168,12 @@ func Uninstall(target string, keepSkills bool) error {
 }
 
 func uninstallFromAgent(agent agentConfig, keepSkills bool) error {
+	if agent.format == "opencode" {
+		if keepSkills {
+			return nil // Reinstall updates the command in place to retain server options.
+		}
+		return updateOpenCode(agent.configPath, "")
+	}
 	if agent.skillsDir != "" && !keepSkills {
 		removed, err := skills.Remove(agent.skillsDir)
 		if err != nil {
@@ -319,6 +335,8 @@ func registerAgent(agent agentConfig, exePath string) error {
 	}
 
 	switch agent.format {
+	case "opencode":
+		return updateOpenCode(agent.configPath, exePath)
 	case "json":
 		err := installJSON(agent, exePath)
 		if err != nil {

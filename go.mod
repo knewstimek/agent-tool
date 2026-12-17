@@ -18,6 +18,7 @@ require (
 	github.com/pmezard/go-difflib v1.0.0
 	github.com/redis/go-redis/v9 v9.18.0
 	github.com/saintfish/chardet v0.0.0-20230101081208-5e3ef4b5456d
+	github.com/tailscale/hujson v0.0.0-20250605163823-992244df8c5a
 	github.com/tetratelabs/wazero v1.11.0
 	golang.org/x/arch v0.25.0
 	golang.org/x/crypto v0.52.0

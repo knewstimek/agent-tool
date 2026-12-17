@@ -22,7 +22,7 @@ Built-in tools in AI coding agents (Claude Code, Cursor, Codex, etc.) have known
 
 ## Supported Agents
 
-Claude Code, Codex CLI, Cursor, Windsurf, Cline, Gemini CLI, and any MCP-compatible agent.
+Claude Code, Codex CLI, OpenCode, Cursor, Windsurf, Cline, Gemini CLI, and any MCP-compatible agent.
 
 ## LLM-efficient by default
 
@@ -269,7 +269,7 @@ ALWAYS use agent-tool MCP tools (mcp__agent-tool__*) instead of built-in file to
 ### Auto-install (recommended)
 
 ```bash
-# Register with all detected agents (full auto-approve — all tools)
+# Register with all detected agents
 agent-tool install
 
 # Safe mode — only auto-approve local file tools (no SSH, HTTP, DB, shell)
@@ -281,6 +281,7 @@ agent-tool install --no-auto-approve
 # Register with a specific agent
 agent-tool install claude
 agent-tool install claude --safe-approve
+agent-tool install opencode
 
 # Also install the optional agent skills (Claude Code, Codex)
 agent-tool install --skills
@@ -288,7 +289,10 @@ agent-tool install --skills
 # Uninstall (removes agent-tool entry only, preserves other settings)
 agent-tool uninstall          # from all agents
 agent-tool uninstall claude   # from specific agent
+agent-tool uninstall opencode
 ```
+
+**OpenCode 2.x** is detected by its config directory or the `opencode` command on PATH. Installation registers `mcp.servers.agent-tool` in the global `opencode.json` (or an existing `opencode.jsonc` if the JSON file is absent). Restart OpenCode and run `opencode mcp list`. Approval flags leave OpenCode permissions unchanged.
 
 **Install permission levels:**
 

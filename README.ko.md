@@ -22,7 +22,7 @@ AI 코딩 에이전트(Claude Code, Cursor, Codex 등)의 내장 도구에는 �
 
 ## 지원 에이전트
 
-Claude Code, Codex CLI, Cursor, Windsurf, Cline, Gemini CLI 및 모든 MCP 호환 에이전트.
+Claude Code, Codex CLI, OpenCode, Cursor, Windsurf, Cline, Gemini CLI 및 모든 MCP 호환 에이전트.
 
 ## LLM 친화적 기본 동작
 
@@ -268,7 +268,7 @@ ALWAYS use agent-tool MCP tools (mcp__agent-tool__*) instead of built-in file to
 ### 자동 설치 (권장)
 
 ```bash
-# 감지된 모든 에이전트에 자동 등록 (전체 자동 승인 — 모든 도구)
+# 감지된 모든 에이전트에 자동 등록
 agent-tool install
 
 # Safe 모드 — 로컬 파일 도구만 자동 승인 (SSH, HTTP, DB, 셸 제외)
@@ -280,6 +280,7 @@ agent-tool install --no-auto-approve
 # 특정 에이전트에만 등록
 agent-tool install claude
 agent-tool install claude --safe-approve
+agent-tool install opencode
 
 # 선택 사항인 에이전트 스킬도 함께 설치 (Claude Code, Codex)
 agent-tool install --skills
@@ -287,7 +288,10 @@ agent-tool install --skills
 # 제거 (agent-tool 항목만 삭제, 다른 설정은 보존)
 agent-tool uninstall          # 모든 에이전트에서 제거
 agent-tool uninstall claude   # 특정 에이전트에서만 제거
+agent-tool uninstall opencode
 ```
+
+**OpenCode 2.x**는 설정 폴더가 있거나 PATH에서 `opencode` 명령을 찾을 수 있으면 자동으로 감지합니다. 전역 `opencode.json`에 `mcp.servers.agent-tool`을 등록하며, JSON 파일이 없고 `opencode.jsonc`가 있으면 해당 파일을 사용합니다. OpenCode를 재시작한 뒤 `opencode mcp list`로 확인하세요. 자동 승인 옵션은 OpenCode 권한 설정을 변경하지 않습니다.
 
 **설치 권한 수준:**
 
