@@ -36,8 +36,19 @@ func runRootedWindows(t *testing.T, input SSHInput, initial string) ([]byte, err
 	return process.CombinedOutput()
 }
 
+// longTempDir resolves 8.3 names such as RUNNER~1, which PowerShell reports in
+// their long form.
+func longTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func TestWindowsRemoteRootExecutionAndFailure(t *testing.T) {
-	initial := t.TempDir()
+	initial := longTempDir(t)
 	root := filepath.Join(initial, "root with spaces")
 	if err := os.Mkdir(root, 0755); err != nil {
 		t.Fatal(err)
@@ -83,7 +94,7 @@ func TestCMDRemoteRootCannotEscapeDirectoryFailure(t *testing.T) {
 }
 
 func TestPowerShellRemoteRootPreservesLeadingDeclarations(t *testing.T) {
-	initial := t.TempDir()
+	initial := longTempDir(t)
 	root := filepath.Join(initial, "root's files")
 	if err := os.Mkdir(root, 0755); err != nil {
 		t.Fatal(err)
