@@ -102,10 +102,13 @@ func mongoQuery(ctx context.Context, c vault.Credentials, ip string, in SQLInput
 		b.WriteByte('\n')
 		return true
 	}
+	failed := func(err error) (*mcp.CallToolResult, MySQLOutput, error) {
+		return errorResult("MongoDB command failed: " + c.ErrorText(err, ip))
+	}
 	if cursor {
 		cur, e := db.RunCommandCursor(ctx, cmd)
 		if e != nil {
-			return errorResult("MongoDB command failed; check connection and query")
+			return failed(e)
 		}
 		defer cur.Close(ctx)
 		for n := 0; cur.Next(ctx); n++ {
@@ -117,13 +120,13 @@ func mongoQuery(ctx context.Context, c vault.Credentials, ip string, in SQLInput
 				break
 			}
 		}
-		if cur.Err() != nil {
-			return errorResult("MongoDB cursor failed")
+		if e := cur.Err(); e != nil {
+			return failed(e)
 		}
 	} else {
 		raw, e := db.RunCommand(ctx, cmd).Raw()
 		if e != nil {
-			return errorResult("MongoDB command failed; check connection and query")
+			return failed(e)
 		}
 		appendRow(raw)
 	}

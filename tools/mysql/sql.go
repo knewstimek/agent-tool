@@ -144,7 +144,7 @@ func handleSQL(ctx context.Context, _ *mcp.CallToolRequest, input SQLInput) (*mc
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	if err = db.PingContext(ctx); err != nil {
-		return errorResult("connection failed; check database, credentials and TLS")
+		return errorResult("connection failed: " + c.ErrorText(err, ip) + "; check database, credentials and TLS in the profile")
 	}
 	var result string
 	if input.Exec {
@@ -153,11 +153,7 @@ func handleSQL(ctx context.Context, _ *mcp.CallToolRequest, input SQLInput) (*mc
 		result, err = executeQuery(ctx, db, input.Query, queryLimits{input.MaxRows, defaultMaxColumns, defaultMaxValueChars, defaultMaxOutputChars})
 	}
 	if err != nil {
-		msg := sanitizeError(err, c.Password)
-		for _, v := range []string{c.Host, ip, c.User} {
-			msg = strings.ReplaceAll(msg, v, "[redacted]")
-		}
-		return errorResult("query failed: " + msg)
+		return errorResult("query failed: " + c.ErrorText(err, ip))
 	}
 	if warning != "" {
 		result = "Private database address\n\n" + result

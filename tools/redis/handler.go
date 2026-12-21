@@ -189,13 +189,8 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input RedisInput) (*m
 	cmd := client.Do(opCtx, cmdArgs...)
 	if cmd.Err() != nil {
 		if input.ConnectionProfile != "" && cmd.Err() != goredis.Nil {
-			msg := sanitizeError(cmd.Err(), input.Password)
-			for _, v := range []string{input.Host, connectAddr, input.User} {
-				if v != "" {
-					msg = strings.ReplaceAll(msg, v, "[redacted]")
-				}
-			}
-			return errorResult("Redis error: " + msg)
+			c := vault.Credentials{Host: input.Host, User: input.User, Password: input.Password}
+			return errorResult("Redis error: " + c.ErrorText(cmd.Err(), connectAddr))
 		}
 		return errorResult(fmt.Sprintf("Redis error: %s", sanitizeError(cmd.Err(), input.Password)))
 	}

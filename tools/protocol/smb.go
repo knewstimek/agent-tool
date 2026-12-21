@@ -70,7 +70,7 @@ func handleSMB(ctx context.Context, _ *mcp.CallToolRequest, in SMBInput) (*mcp.C
 	defer cleanup()
 	conn, err := dial(ctx, address(c), common.GetAllowSSHPrivate(), "ssh", false)
 	if err != nil {
-		return result("", fmt.Errorf("SMB connection failed; check host and allow_ssh_private"))
+		return result("", fmt.Errorf("SMB connection failed: %s", c.ErrorText(err)))
 	}
 	defer conn.Close()
 	d := smb2.Dialer{Negotiator: smb2.Negotiator{RequireMessageSigning: true}, Initiator: &smb2.NTLMInitiator{User: c.User, Domain: c.Domain, Password: c.Password}}

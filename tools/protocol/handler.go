@@ -38,7 +38,7 @@ func complete(ctx context.Context, c vault.Credentials, text string, err error) 
 		if ctx.Err() != nil {
 			return result("", ctx.Err())
 		}
-		return result("", fmt.Errorf("operation failed; check profile, permissions and destination"))
+		return result("", fmt.Errorf("operation failed: %s", c.ErrorText(err)))
 	}
 	if c.Password != "" {
 		text = strings.ReplaceAll(text, c.Password, "[redacted]")
@@ -65,7 +65,8 @@ func dial(ctx context.Context, addr string, private bool, policy string, secure 
 	}
 	ip, _, err := common.CheckHostSSRF(ctx, host, private, policy)
 	if err != nil {
-		return nil, err
+		// The original text names the host and its resolved address.
+		return nil, fmt.Errorf("host blocked or unresolved; check the profile host and allow_%s_private", policy)
 	}
 	conn, err := ssh.CurrentRoute(ctx).DialContext(ctx, "tcp", net.JoinHostPort(ip, port))
 	if err != nil {
@@ -139,7 +140,7 @@ func handleBroker(ctx context.Context, _ *mcp.CallToolRequest, in BrokerInput) (
 	} else {
 		conn, e := dial(ctx, address(c), common.GetAllowRedisPrivate(), "redis", *c.TLS)
 		if e != nil {
-			return result("", fmt.Errorf("broker connection failed; check TLS, address and allow_redis_private"))
+			return result("", fmt.Errorf("broker connection failed: %s", c.ErrorText(e)))
 		}
 		defer conn.Close()
 		if kind == vault.MQTT {

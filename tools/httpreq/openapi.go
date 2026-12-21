@@ -25,7 +25,7 @@ type apiSpec struct {
 	OpenAPI string
 	Swagger string
 	Base    string `yaml:"basePath"`
-	Paths   map[string]map[string]yaml.Node
+	Paths   map[string]yaml.Node
 }
 
 func apiIndex(body io.Reader, filter string, redact func(string) string, limit int) (*mcp.CallToolResult, HTTPReqOutput, error) {
@@ -44,7 +44,10 @@ func apiIndex(body io.Reader, filter string, redact func(string) string, limit i
 	}
 	paths := make([]string, 0, len(spec.Paths))
 	for p := range spec.Paths {
-		paths = append(paths, p)
+		// Extension fields (x-...) sit beside the paths and hold any value type.
+		if strings.HasPrefix(p, "/") {
+			paths = append(paths, p)
+		}
 	}
 	sort.Strings(paths)
 	filter = strings.ToLower(filter)
@@ -52,7 +55,11 @@ func apiIndex(body io.Reader, filter string, redact func(string) string, limit i
 	out.WriteString(version + "\n")
 	total := 0
 	for _, p := range paths {
-		methods := spec.Paths[p]
+		var methods map[string]yaml.Node
+		item := spec.Paths[p]
+		if item.Decode(&methods) != nil {
+			return errorResult("invalid specification: path " + redact(p) + " must be an object of HTTP methods")
+		}
 		var shared apiOperation
 		if v, ok := methods["parameters"]; ok {
 			v.Decode(&shared.Parameters)

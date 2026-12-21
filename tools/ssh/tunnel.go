@@ -179,6 +179,12 @@ func (t *tunnel) forward(ctx context.Context, c net.Conn) {
 	if t.Mode == "dynamic" {
 		socksReply(c, 0)
 	}
+	relay(ctx, peer, c)
+}
+
+// EOF from one side only ends that direction: a client may finish its request
+// and keep receiving for as long as the response lasts.
+func relay(ctx context.Context, a, b net.Conn) {
 	done := make(chan struct{}, 2)
 	copySide := func(dst, src net.Conn) {
 		_, err := io.Copy(dst, src)
@@ -189,17 +195,14 @@ func (t *tunnel) forward(ctx context.Context, c net.Conn) {
 		}
 		done <- struct{}{}
 	}
-	go copySide(peer, c)
-	go copySide(c, peer)
-	select {
-	case <-ctx.Done():
-		return
-	case <-done:
-	}
-	select {
-	case <-done:
-	case <-ctx.Done():
-	case <-time.After(30 * time.Second):
+	go copySide(a, b)
+	go copySide(b, a)
+	for range 2 {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return
+		}
 	}
 }
 func (f *forwardConn) CloseWrite() error {

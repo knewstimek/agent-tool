@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -26,8 +27,12 @@ func runMQTT(ctx context.Context, conn net.Conn, c vault.Credentials, in BrokerI
 	}
 	client := paho.NewClient(paho.ClientConfig{Conn: packets.NewThreadSafeConn(conn), OnPublishReceived: []func(paho.PublishReceived) (bool, error){receive}})
 	limit := uint32(maxBytes + 4096)
-	_, err := client.Connect(ctx, &paho.Connect{CleanStart: true, Username: c.User, UsernameFlag: c.User != "", Password: []byte(c.Password), PasswordFlag: c.Password != "", Properties: &paho.ConnectProperties{MaximumPacketSize: &limit}})
+	ack, err := client.Connect(ctx, &paho.Connect{CleanStart: true, Username: c.User, UsernameFlag: c.User != "", Password: []byte(c.Password), PasswordFlag: c.Password != "", Properties: &paho.ConnectProperties{MaximumPacketSize: &limit}})
 	if err != nil {
+		// The client error carries only the optional reason string, not the code.
+		if ack != nil && ack.ReasonCode >= 0x80 {
+			return "", errors.New((&packets.Connack{ReasonCode: ack.ReasonCode}).Reason())
+		}
 		return "", err
 	}
 	defer client.Disconnect(&paho.Disconnect{})
@@ -35,8 +40,11 @@ func runMQTT(ctx context.Context, conn net.Conn, c vault.Credentials, in BrokerI
 		_, err := client.Publish(ctx, &paho.Publish{Topic: in.Topic, QoS: 1, Payload: []byte(in.Payload)})
 		return "published", err
 	}
-	_, err = client.Subscribe(ctx, &paho.Subscribe{Subscriptions: []paho.SubscribeOptions{{Topic: in.Topic, QoS: 1}}})
+	sub, err := client.Subscribe(ctx, &paho.Subscribe{Subscriptions: []paho.SubscribeOptions{{Topic: in.Topic, QoS: 1}}})
 	if err != nil {
+		if sub != nil && len(sub.Reasons) == 1 && sub.Reasons[0] >= 0x80 {
+			return "", errors.New((&packets.Suback{Reasons: sub.Reasons}).Reason(0))
+		}
 		return "", err
 	}
 	select {
@@ -84,11 +92,11 @@ func runAMQP(ctx context.Context, conn net.Conn, c vault.Credentials, in BrokerI
 		}
 		ok, err := confirmation.WaitContext(ctx)
 		if err != nil || !ok {
-			return "", fmt.Errorf("unconfirmed")
+			return "", fmt.Errorf("broker did not confirm the message; use inspect before publishing again")
 		}
 		select {
 		case <-returned:
-			return "", fmt.Errorf("unrouted")
+			return "", fmt.Errorf("message not delivered: no queue named %q in the profile vhost", in.Topic)
 		default:
 			return "published", nil
 		}
@@ -129,7 +137,7 @@ func existingPartition(ctx context.Context, d *kafka.Dialer, addr string, in Bro
 func runKafka(ctx context.Context, c vault.Credentials, in BrokerInput) (string, error) {
 	d := kafka.Dialer{DialFunc: func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if !allowedBroker(c, addr) {
-			return nil, fmt.Errorf("broker outside profile")
+			return nil, fmt.Errorf("partition leader is not in the profile; ask the user to add it with vault put kafka --brokers")
 		}
 		return dial(ctx, addr, common.GetAllowRedisPrivate(), "redis", *c.TLS)
 	}}
