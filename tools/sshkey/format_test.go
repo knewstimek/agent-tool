@@ -1,7 +1,6 @@
 package sshkey
 
 import (
-	"crypto/dsa"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -28,14 +27,6 @@ func TestMarshalPPKv3RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var dsaParameters dsa.Parameters
-	if err := dsa.GenerateParameters(&dsaParameters, rand.Reader, dsa.L1024N160); err != nil {
-		t.Fatal(err)
-	}
-	dsaKey := &dsa.PrivateKey{PublicKey: dsa.PublicKey{Parameters: dsaParameters}}
-	if err := dsa.GenerateKey(dsaKey, rand.Reader); err != nil {
-		t.Fatal(err)
-	}
 
 	for _, tc := range []struct {
 		name string
@@ -44,7 +35,6 @@ func TestMarshalPPKv3RoundTrip(t *testing.T) {
 		{"rsa", rsaKey},
 		{"ecdsa", ecKey},
 		{"ed25519", edKey},
-		{"dsa", dsaKey},
 	} {
 		for _, passphrase := range []string{"", "correct horse battery staple"} {
 			name := tc.name + "/plain"
@@ -131,14 +121,6 @@ func TestTraditionalPEMKeyTypes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var parameters dsa.Parameters
-	if err := dsa.GenerateParameters(&parameters, rand.Reader, dsa.L1024N160); err != nil {
-		t.Fatal(err)
-	}
-	dsaKey := &dsa.PrivateKey{PublicKey: dsa.PublicKey{Parameters: parameters}}
-	if err := dsa.GenerateKey(dsaKey, rand.Reader); err != nil {
-		t.Fatal(err)
-	}
 
 	for _, tc := range []struct {
 		name      string
@@ -147,7 +129,6 @@ func TestTraditionalPEMKeyTypes(t *testing.T) {
 	}{
 		{"rsa", rsaKey, "RSA PRIVATE KEY"},
 		{"ecdsa", ecKey, "EC PRIVATE KEY"},
-		{"dsa", dsaKey, "DSA PRIVATE KEY"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			encoded, err := marshalPrivateKey(tc.key, "pem", "", "")

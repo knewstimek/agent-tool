@@ -3,6 +3,7 @@ package ssh
 import (
 	"bytes"
 	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"net"
@@ -109,6 +110,10 @@ func ParseRawPrivateKey(keyBytes []byte, passphrase string) (any, error) {
 		return nil, errors.New("key_file contains an SSH public key; provide the matching private key file (usually the path without .pub)")
 	}
 
+	if isDSAKey(keyBytes) {
+		return nil, errors.New("DSA (ssh-dss) keys are no longer supported; create an Ed25519 key with ssh-keygen -t ed25519 and add its public key to the server")
+	}
+
 	// ssh.ParseRawPrivateKey supports PEM-armored OpenSSH keys, including Ed25519.
 	// If a stale profile passphrase is supplied for a plaintext key, accept the
 	// key after verifying that it parses without a passphrase.
@@ -142,7 +147,7 @@ func ParseRawPrivateKey(keyBytes []byte, passphrase string) (any, error) {
 	}
 
 	// ParseRawPrivateKey handles decryption internally via the password parameter.
-	// Supports RSA, DSA, ECDSA, and Ed25519.
+	// Supports RSA, ECDSA, and Ed25519.
 	var password []byte
 	if passphrase != "" {
 		password = []byte(passphrase)
@@ -153,6 +158,19 @@ func ParseRawPrivateKey(keyBytes []byte, passphrase string) (any, error) {
 	}
 
 	return cryptoKey, nil
+}
+
+// isDSAKey reads only the unencrypted key type, so an encrypted DSA key is not
+// reported as a passphrase problem.
+func isDSAKey(keyBytes []byte) bool {
+	if block, _ := pem.Decode(keyBytes); block != nil {
+		// The length prefix and the zero byte that starts the next field keep a
+		// comment reading "ssh-dss" from matching.
+		return block.Type == "DSA PRIVATE KEY" ||
+			block.Type == "OPENSSH PRIVATE KEY" && bytes.Contains(block.Bytes, []byte("\x00\x00\x00\x07ssh-dss\x00"))
+	}
+	header, _, _ := bytes.Cut(keyBytes, []byte{'\n'})
+	return bytes.HasPrefix(header, []byte("PuTTY-User-Key-File-")) && bytes.HasSuffix(bytes.TrimSpace(header), []byte(": ssh-dss"))
 }
 
 func privateKeyParseError(keyBytes []byte, passphrase string, pemErr, ppkErr error) error {

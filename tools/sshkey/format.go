@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/dsa"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/hmac"
@@ -12,7 +11,6 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
-	"encoding/asn1"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/pem"
@@ -82,15 +80,6 @@ func marshalPEM(key any) ([]byte, error) {
 			return nil, fmt.Errorf("cannot encode EC private key: %w", err)
 		}
 		return pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der}), nil
-	case *dsa.PrivateKey:
-		der, err := asn1.Marshal(struct {
-			Version       int
-			P, Q, G, Y, X *big.Int
-		}{0, k.P, k.Q, k.G, k.Y, k.X})
-		if err != nil {
-			return nil, fmt.Errorf("cannot encode DSA private key: %w", err)
-		}
-		return pem.EncodeToMemory(&pem.Block{Type: "DSA PRIVATE KEY", Bytes: der}), nil
 	case ed25519.PrivateKey:
 		return marshalPKCS8(k)
 	case *ed25519.PrivateKey:
@@ -196,8 +185,6 @@ func marshalPPKPrivateBlob(key any) ([]byte, error) {
 			return nil, fmt.Errorf("cannot compute RSA CRT coefficient")
 		}
 		return gossh.Marshal(struct{ D, P, Q, QInv *big.Int }{k.D, p, q, qInv}), nil
-	case *dsa.PrivateKey:
-		return gossh.Marshal(struct{ X *big.Int }{k.X}), nil
 	case *ecdsa.PrivateKey:
 		return gossh.Marshal(struct{ D *big.Int }{k.D}), nil
 	case ed25519.PrivateKey:
