@@ -30,6 +30,10 @@ var tunnels common.Leases[*tunnel]
 func (t *tunnel) Close() error {
 	t.cancel()
 	t.route.Close()
+	// SSH client shutdown releases remote listeners. Sending a second cancellation can hang.
+	if t.Mode == "remote" {
+		return nil
+	}
 	return t.listener.Close()
 }
 
@@ -50,6 +54,15 @@ func tunnelOperation(ctx context.Context, op string, in SSHInput) (*mcp.CallTool
 		if in.TTL == 0 {
 			in.TTL = 1800
 		}
+		seconds, ok := common.FlexInt(in.TimeoutSec)
+		if !ok || seconds < 0 || seconds > maxTimeoutSec {
+			return errorResult("invalid tunnel timeout_sec")
+		}
+		if seconds > 0 {
+			var cancelOpen context.CancelFunc
+			ctx, cancelOpen = context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
+			defer cancelOpen()
+		}
 		targets, err := tunnelTargets(ctx, in.Mode, in.Targets)
 		if err != nil {
 			return errorResult(err.Error())
@@ -61,7 +74,13 @@ func tunnelOperation(ctx context.Context, op string, in SSHInput) (*mcp.CallTool
 		addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(in.ListenPort))
 		var listener net.Listener
 		if in.Mode == "remote" {
+			bindCtx, stopBind := context.WithTimeout(ctx, dialTimeout)
+			stop := context.AfterFunc(bindCtx, func() { r.d.client.Close() })
 			listener, err = r.d.client.Listen("tcp", addr)
+			if !stop() && err == nil {
+				err = bindCtx.Err()
+			}
+			stopBind()
 		} else {
 			listener, err = net.Listen("tcp", addr)
 		}

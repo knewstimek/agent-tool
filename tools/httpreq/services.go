@@ -67,11 +67,11 @@ func configureClientTLS(client *http.Client, c vault.Credentials) error {
 	return nil
 }
 
-func accessToken(ctx context.Context, client *http.Client, kind string, c vault.Credentials) (string, error) {
+func accessToken(ctx context.Context, client *http.Client, kind string, c vault.Credentials, profile string) (string, error) {
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, client)
 	var source oauth2.TokenSource
 	if kind == vault.OAuth2 || kind == vault.Bitwarden {
-		return grantToken(ctx, kind, c)
+		return grantToken(ctx, kind, c, profile)
 	}
 	if kind == vault.GCP {
 		cfg := jwt.Config{Email: c.User, PrivateKey: []byte(c.PrivateKey), Scopes: strings.Fields(c.Scope), TokenURL: "https://oauth2.googleapis.com/token"}
@@ -109,6 +109,9 @@ func signOCI(req *http.Request, c vault.Credentials, body string, now time.Time)
 	message := "(request-target): " + strings.ToLower(req.Method) + " " + req.URL.RequestURI() + "\nhost: " + req.Host + "\ndate: " + req.Header.Get("Date")
 	switch req.Method {
 	case "PUT", "POST", "PATCH":
+		if req.Header.Get("Content-Type") == "" {
+			req.Header.Set("Content-Type", defaultContentType)
+		}
 		digest := sha256.Sum256([]byte(body))
 		hash := base64.StdEncoding.EncodeToString(digest[:])
 		req.Header.Set("X-Content-Sha256", hash)

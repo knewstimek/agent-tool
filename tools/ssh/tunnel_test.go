@@ -1,6 +1,7 @@
 package ssh
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
@@ -16,7 +17,7 @@ import (
 	"golang.org/x/net/proxy"
 )
 
-func testGateway(t *testing.T) chan net.Conn {
+func testGateway(t *testing.T, silent bool, connect <-chan struct{}) chan net.Conn {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("USERPROFILE", home)
@@ -59,6 +60,8 @@ func testGateway(t *testing.T) chan net.Conn {
 						}
 						req.Reply(true, gossh.Marshal(struct{ Port uint32 }{23456}))
 						go func() {
+							// Initiate the incoming connection after the client has registered its listener.
+							<-connect
 							ch, r, e := srv.OpenChannel("forwarded-tcpip", gossh.Marshal(struct {
 								Addr   string
 								Port   uint32
@@ -86,7 +89,14 @@ func testGateway(t *testing.T) chan net.Conn {
 						return
 					}
 					go gossh.DiscardRequests(r)
-					go func() { io.Copy(ch, ch); ch.Close() }()
+					go func() {
+						defer ch.Close()
+						if silent {
+							io.Copy(io.Discard, ch)
+						} else {
+							io.Copy(ch, ch)
+						}
+					}()
 				}
 			}()
 		}
@@ -102,7 +112,8 @@ func testGateway(t *testing.T) chan net.Conn {
 }
 
 func TestTunnelModes(t *testing.T) {
-	reversed := testGateway(t)
+	connect := make(chan struct{})
+	reversed := testGateway(t, false, connect)
 	echo, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -153,6 +164,7 @@ func TestTunnelModes(t *testing.T) {
 				}
 				conn, err = d.Dial("tcp", target)
 			case "remote":
+				close(connect)
 				select {
 				case conn = <-reversed:
 				case <-time.After(3 * time.Second):
@@ -172,5 +184,60 @@ func TestTunnelModes(t *testing.T) {
 				t.Fatal("echo failed", err)
 			}
 		})
+	}
+}
+
+func TestRouteHandshakeDeadline(t *testing.T) {
+	file, _ := newVaultSSHFixture(t)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	b, _ := json.Marshal(vault.Credentials{Host: "127.0.0.1", Port: l.Addr().(*net.TCPAddr).Port, User: "test", Password: "fixture", HostKeyCheck: "tofu"})
+	if err := os.WriteFile(file, b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := vault.RunCLI(t.Context(), []string{"put", "ssh", "silent", "--input", file}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, err := OpenRoute(ctx, "silent"); done <- err }()
+	l.(*net.TCPListener).SetDeadline(time.Now().Add(2 * time.Second))
+	conn, err := l.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	select {
+	case err := <-done:
+		if err != context.DeadlineExceeded {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("SSH handshake outlived deadline")
+	}
+}
+
+func TestJumpHandshakeDeadline(t *testing.T) {
+	testGateway(t, true, nil)
+	c, err := vault.Resolve(t.Context(), vault.SSH, "gateway")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := SSHInput{Host: "127.0.0.1", PortInt: 22, User: c.User, Password: c.Password, JumpHost: c.Host, JumpPortInt: c.Port, JumpUser: c.User, JumpPassword: c.Password, HostKeyCheck: "tofu"}
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, err := dial(ctx, in, in.Host, c.Host); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil || ctx.Err() != context.DeadlineExceeded {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("jump handshake outlived deadline")
 	}
 }

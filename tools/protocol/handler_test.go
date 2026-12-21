@@ -8,6 +8,10 @@ import (
 
 	"agent-tool/internal/vault"
 	"github.com/eclipse/paho.golang/packets"
+	"github.com/segmentio/kafka-go"
+	wire "github.com/segmentio/kafka-go/protocol"
+	"github.com/segmentio/kafka-go/protocol/apiversions"
+	"github.com/segmentio/kafka-go/protocol/metadata"
 )
 
 func TestBoundaries(t *testing.T) {
@@ -57,5 +61,42 @@ func TestMQTTExchange(t *testing.T) {
 	}()
 	if got, err := runMQTT(ctx, client, vault.Credentials{}, BrokerInput{Operation: "publish", Topic: "events", Payload: "test"}); err != nil || got != "published" {
 		t.Fatal(got, err)
+	}
+}
+
+func TestKafkaLookupNeverRequestsMissingTopic(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	a, b := net.Pipe()
+	defer a.Close()
+	defer b.Close()
+	deadline, _ := ctx.Deadline()
+	a.SetDeadline(deadline)
+	b.SetDeadline(deadline)
+	d := kafka.Dialer{DialFunc: func(context.Context, string, string) (net.Conn, error) { return a, nil }}
+	done := make(chan error, 1)
+	go func() {
+		_, err := existingPartition(ctx, &d, "broker.invalid:9092", BrokerInput{Topic: "missing"})
+		done <- err
+	}()
+	v, id, _, _, err := wire.ReadRequest(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wire.WriteResponse(b, v, id, &apiversions.Response{ApiKeys: []apiversions.ApiKeyResponse{{ApiKey: 3, MinVersion: 1, MaxVersion: 6}}}); err != nil {
+		t.Fatal(err)
+	}
+	v, id, _, msg, err := wire.ReadRequest(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req, ok := msg.(*metadata.Request); !ok || len(req.TopicNames) != 0 {
+		t.Fatal("lookup requested a topic by name")
+	}
+	if err := wire.WriteResponse(b, v, id, &metadata.Response{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != kafka.UnknownTopicOrPartition {
+		t.Fatal(err)
 	}
 }

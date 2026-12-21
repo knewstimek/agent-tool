@@ -89,7 +89,7 @@ func TestOAuthGrants(t *testing.T) {
 			return jsonReply(`{"access_token":"fixture-access","token_type":"Bearer","expires_in":1800}`), nil
 		})}
 		for range 2 {
-			token, err := accessToken(t.Context(), client, kind, c)
+			token, err := accessToken(t.Context(), client, kind, c, "")
 			if err != nil || token != "fixture-access" {
 				t.Fatal("token unavailable", err)
 			}
@@ -152,7 +152,19 @@ func TestWebDAVVaultRequest(t *testing.T) {
 
 func TestRotatingGrant(t *testing.T) {
 	resetGrants()
-	c := vault.Credentials{TokenURL: "https://issuer.invalid/rotation", AccessKeyID: "fixture", RefreshToken: "original", Auth: "refresh_token"}
+	dir := t.TempDir()
+	t.Setenv("AGENT_TOOL_VAULT_FILE", filepath.Join(dir, "vault.sqlite"))
+	f := filepath.Join(dir, "input.json")
+	if err := os.WriteFile(f, []byte(`{"endpoint":"https://example.invalid","token_url":"https://issuer.invalid/rotation","access_key_id":"fixture","refresh_token":"original","auth":"refresh_token"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := vault.RunCLI(t.Context(), []string{"put", "oauth2", "rotating", "--input", f, "--tag", "keep"}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := vault.Resolve(t.Context(), vault.OAuth2, "rotating")
+	if err != nil {
+		t.Fatal(err)
+	}
 	calls := 0
 	client := &http.Client{Transport: mockToken(func(r *http.Request) (*http.Response, error) {
 		calls++
@@ -164,18 +176,28 @@ func TestRotatingGrant(t *testing.T) {
 		}
 		return jsonReply(`{"access_token":"next","expires_in":30}`), nil
 	})}
-	token, err := accessToken(t.Context(), client, vault.OAuth2, c)
+	token, err := accessToken(t.Context(), client, vault.OAuth2, c, "rotating")
 	if err != nil || token != "first" {
 		t.Fatal("first grant failed")
 	}
-	grants.Lock()
-	for _, entry := range grants.entries {
-		if entry.token != nil && entry.token.AccessToken == "first" {
-			entry.token.Expiry = time.Now().Add(-time.Minute)
-		}
+	if err := vault.RotateRefreshToken(t.Context(), "rotating", c, "stale"); err == nil {
+		t.Fatal("stale rotation overwrote profile")
 	}
-	grants.Unlock()
-	token, err = accessToken(t.Context(), client, vault.OAuth2, c)
+	resetGrants()
+	c, err = vault.Resolve(t.Context(), vault.OAuth2, "rotating")
+	if err != nil || c.RefreshToken != "rotated" {
+		t.Fatal("rotation was not persisted", err)
+	}
+	store, err := vault.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	profiles, err := store.Profiles(t.Context(), vault.OAuth2, false)
+	if err != nil || len(profiles) != 1 || profiles[0].Revision != 2 || len(profiles[0].Tags) != 1 || profiles[0].Tags[0] != "keep" {
+		t.Fatal("profile metadata or revision mismatch")
+	}
+	token, err = accessToken(t.Context(), client, vault.OAuth2, c, "rotating")
 	if err != nil || token != "next" {
 		t.Fatal("token refresh failed")
 	}

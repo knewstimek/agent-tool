@@ -73,8 +73,10 @@ func addPathToken(req *http.Request, kind, token string) error {
 }
 
 type grantEntry struct {
-	mu    sync.Mutex
-	token *oauth2.Token
+	mu          sync.Mutex
+	token       *oauth2.Token
+	pendingFrom string
+	users       int
 }
 
 var grants = struct {
@@ -82,25 +84,75 @@ var grants = struct {
 	entries map[[32]byte]*grantEntry
 }{entries: make(map[[32]byte]*grantEntry)}
 
-func grantToken(ctx context.Context, kind string, c vault.Credentials) (string, error) {
-	raw, _ := json.Marshal(c)
+func grantKey(kind, profile string, c vault.Credentials) [32]byte {
+	if profile != "" && c.Auth == "refresh_token" {
+		c.RefreshToken = ""
+	}
+	raw, _ := json.Marshal([]any{kind, profile, c})
 	key := sha256.Sum256(raw)
 	clear(raw)
+	return key
+}
+
+func (entry *grantEntry) persist(ctx context.Context, profile string, c vault.Credentials) error {
+	if entry.pendingFrom == "" {
+		return nil
+	}
+	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := vault.RotateRefreshToken(save, profile, c, entry.token.RefreshToken); err != nil {
+		return fmt.Errorf("cannot save rotated OAuth token; check vault access and profile revision before retrying")
+	}
+	entry.pendingFrom = ""
+	return nil
+}
+
+func grantToken(ctx context.Context, kind string, c vault.Credentials, profile string) (string, error) {
+	key := grantKey(kind, profile, c)
 	grants.Lock()
 	entry := grants.entries[key]
 	if entry == nil {
 		entry = &grantEntry{}
 		if len(grants.entries) >= 128 {
-			for k := range grants.entries {
-				delete(grants.entries, k)
-				break
+			for k, candidate := range grants.entries {
+				if candidate.users == 0 && candidate.pendingFrom == "" {
+					delete(grants.entries, k)
+					break
+				}
+			}
+			if len(grants.entries) >= 128 {
+				grants.Unlock()
+				return "", fmt.Errorf("OAuth cache busy; retry after pending requests finish")
 			}
 		}
 		grants.entries[key] = entry
 	}
+	entry.users++
 	grants.Unlock()
+	defer func() { grants.Lock(); entry.users--; grants.Unlock() }()
 	entry.mu.Lock()
 	defer entry.mu.Unlock()
+	if c.Auth == "refresh_token" && profile != "" {
+		// Another call may have rotated the credential while this call waited.
+		current, err := vault.Resolve(ctx, kind, profile)
+		if err != nil || grantKey(kind, profile, current) != key {
+			return "", fmt.Errorf("OAuth profile changed; retry")
+		}
+		c = current
+		if entry.pendingFrom != "" {
+			if entry.pendingFrom == c.RefreshToken {
+				if err := entry.persist(ctx, profile, c); err != nil {
+					return "", err
+				}
+				c.RefreshToken = entry.token.RefreshToken
+			} else {
+				entry.pendingFrom = ""
+			}
+		}
+		if entry.token != nil && entry.token.RefreshToken != c.RefreshToken {
+			entry.token = nil
+		}
+	}
 	if entry.token.Valid() && !entry.token.Expiry.IsZero() {
 		return entry.token.AccessToken, nil
 	}
@@ -125,6 +177,12 @@ func grantToken(ctx context.Context, kind string, c vault.Credentials) (string, 
 		return "", fmt.Errorf("OAuth grant failed; check issuer, credentials and grant")
 	}
 	entry.token = tok
+	if c.Auth == "refresh_token" && tok.RefreshToken != "" && tok.RefreshToken != c.RefreshToken {
+		entry.pendingFrom = c.RefreshToken
+		if err := entry.persist(ctx, profile, c); err != nil {
+			return "", err
+		}
+	}
 	return tok.AccessToken, nil
 }
 

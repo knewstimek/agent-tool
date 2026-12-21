@@ -38,8 +38,11 @@ func OpenRoute(ctx context.Context, name string) (*Route, error) {
 			return nil, fmt.Errorf("SSH jump host blocked or unresolved")
 		}
 	}
-	d, err := dial(in, ip, jump)
+	d, err := dial(ctx, in, ip, jump)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, fmt.Errorf("SSH connection failed; check profile and host key")
 	}
 	return &Route{d}, nil

@@ -151,7 +151,9 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input MySQLInput) (*m
 	// Configure the connection directly instead of relying on the server's
 	// session defaults. AgentTool queries are UTF-8, so every new connection
 	// must declare utf8mb4 before it executes user SQL.
-	route, err := ssh.OpenRoute(ctx, input.SSHProfile)
+	opCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	route, err := ssh.OpenRoute(opCtx, input.SSHProfile)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -180,9 +182,6 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input MySQLInput) (*m
 	if err != nil {
 		return errorResult(fmt.Sprintf("failed to configure connection: %s", sanitizeError(err, input.Password)))
 	}
-
-	opCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 
 	db := sql.OpenDB(connector)
 	defer db.Close()

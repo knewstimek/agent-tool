@@ -193,7 +193,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input SFTPInput) (*mc
 		}, SFTPOutput{Result: msg, ConnectionID: connectionID}, nil
 
 	case "download_async":
-		id, err := startAsyncDownload(input)
+		id, err := startAsyncDownload(ctx, input)
 		if err != nil {
 			return errorResult(fmt.Sprintf("download_async failed: %v", err))
 		}
@@ -210,7 +210,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input SFTPInput) (*mc
 	}
 
 	// Synchronous operations need SSH + SFTP client
-	sshClient, isNew, err := ssh.GetClient(sshInput)
+	sshClient, isNew, err := ssh.GetClientContext(ctx, sshInput)
 	if err != nil {
 		return errorResult(fmt.Sprintf("SSH connection failed: %s", ssh.SanitizeError(err, sshInput)))
 	}

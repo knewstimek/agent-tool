@@ -104,7 +104,7 @@ var compactOperationShapes = map[string]map[string]operationShape{
 		},
 	},
 	"ssh": {
-		"tunnel_open":  {fields: []string{"operation", "connection_profile", "mode", "targets", "listen_port", "ttl_sec"}, required: []string{"operation", "connection_profile", "mode", "targets"}},
+		"tunnel_open":  {fields: []string{"operation", "connection_profile", "mode", "targets", "listen_port", "ttl_sec", "timeout_sec"}, required: []string{"operation", "connection_profile", "mode", "targets"}},
 		"tunnel_close": {fields: []string{"operation", "tunnel_id"}, required: []string{"operation", "tunnel_id"}},
 		"tunnel_list":  {fields: []string{"operation"}, required: []string{"operation"}},
 		"execute": {

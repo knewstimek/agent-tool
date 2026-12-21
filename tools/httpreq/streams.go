@@ -2,6 +2,7 @@ package httpreq
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -79,6 +80,16 @@ func registerStream(ctx context.Context, s *stream, seconds int) (string, error)
 	}
 	ttl := time.Duration(seconds) * time.Second
 	s.Expires = time.Now().UTC().Add(ttl)
+	// Recover drained streams even when the caller never polls for EOF.
+	for id, old := range streams.List(ctx) {
+		select {
+		case <-old.done:
+			if len(old.events) == 0 {
+				streams.Remove(ctx, id)
+			}
+		default:
+		}
+	}
 	return streams.Add(ctx, s, ttl)
 }
 
@@ -130,6 +141,7 @@ func streamControl(ctx context.Context, in HTTPReqInput) (*mcp.CallToolResult, H
 		case v := <-s.events:
 			return event(v)
 		default:
+			streams.Remove(ctx, in.StreamID)
 			return streamResult(map[string]string{"status": "ended"})
 		}
 	}
@@ -253,9 +265,33 @@ func openStream(ctx context.Context, in HTTPReqInput, req *http.Request, client 
 	return streamResult(map[string]any{"stream_id": id, "stream": s})
 }
 
+// CR must dispatch immediately, even when a following LF arrives in another read.
+func sseLines() bufio.SplitFunc {
+	skipLF := false
+	return func(data []byte, eof bool) (int, []byte, error) {
+		offset := 0
+		if skipLF && len(data) > 0 {
+			skipLF = false
+			if data[0] == '\n' {
+				offset = 1
+				data = data[1:]
+			}
+		}
+		if i := bytes.IndexAny(data, "\r\n"); i >= 0 {
+			skipLF = data[i] == '\r'
+			return offset + i + 1, data[:i], nil
+		}
+		if eof && len(data) > 0 {
+			return offset + len(data), data, nil
+		}
+		return offset, nil, nil
+	}
+}
+
 func (s *stream) readSSE(r io.Reader, redact func(string) string) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 4096), s.limit+4096)
+	scanner.Split(sseLines())
 	var id, event string
 	var data strings.Builder
 	for scanner.Scan() {

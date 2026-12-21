@@ -47,7 +47,7 @@ func authorizeProfile(ctx context.Context, req *http.Request, input HTTPReqInput
 			return nil, nil, err
 		}
 	case vault.GCP, vault.Azure, vault.Bitwarden, vault.OAuth2:
-		c.Token, err = accessToken(ctx, client, kind, c)
+		c.Token, err = accessToken(ctx, client, kind, c, strings.TrimSpace(input.ConnectionProfile))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -82,7 +82,7 @@ func signProfile(ctx context.Context, req *http.Request, kind string, c vault.Cr
 			secrets = tokenVariants(c.Token)
 		case kind == vault.API && c.Auth == "basic" || kind == vault.WebDAV && c.Auth != "bearer":
 			req.SetBasicAuth(c.User, c.Password)
-			secrets = []string{strings.TrimPrefix(req.Header.Get(name), "Basic "), c.Password, c.User}
+			secrets = []string{strings.TrimPrefix(req.Header.Get(name), "Basic "), c.Password}
 		case kind == vault.API && (c.Auth == "custom_header" || c.Auth == "api_key"):
 			name, value = c.Header, c.Token
 		}

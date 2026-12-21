@@ -179,7 +179,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input SSHInput) (*mcp
 	// Use resolved IP for dialing to prevent DNS rebinding attacks —
 	// the hostname was already verified by CheckHostSSRF above.
 	client, isNew, err := pool.getOrCreate(input.requestSession, key, func() (*dialResult, error) {
-		return dial(input, resolvedIP, jumpResolvedIP)
+		return dial(ctx, input, resolvedIP, jumpResolvedIP)
 	})
 	if err != nil {
 		return errorResult(fmt.Sprintf("SSH connection failed: %s", sanitizeError(err, input)))
@@ -354,7 +354,13 @@ func Register(server *mcp.Server) {
 // using them prevents DNS rebinding between check and connect.
 // Returns a dialResult containing the client and any agent connection that
 // must be closed when the session is removed from the pool.
-func dial(input SSHInput, resolvedIP, jumpResolvedIP string) (*dialResult, error) {
+func dial(parent context.Context, input SSHInput, resolvedIP, jumpResolvedIP string) (*dialResult, error) {
+	timeout := dialTimeout
+	if input.TimeoutSecInt > 0 {
+		timeout = min(timeout, time.Duration(input.TimeoutSecInt)*time.Second)
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
 	auth, err := buildAuthMethods(input)
 	if err != nil {
 		return nil, err
@@ -385,7 +391,7 @@ func dial(input SSHInput, resolvedIP, jumpResolvedIP string) (*dialResult, error
 
 	// Direct connection (no jump host)
 	if input.JumpHost == "" {
-		client, err := gossh.Dial("tcp", targetAddr, config)
+		client, err := dialSSH(ctx, targetAddr, config)
 		if err != nil {
 			if auth.agentConn != nil {
 				auth.agentConn.Close()
@@ -396,7 +402,7 @@ func dial(input SSHInput, resolvedIP, jumpResolvedIP string) (*dialResult, error
 	}
 
 	// ProxyJump: connect through jump host
-	jumpClient, jumpAgentConn, err := dialJumpHost(input, jumpResolvedIP)
+	jumpClient, jumpAgentConn, err := dialJumpHost(ctx, input, jumpResolvedIP)
 	if err != nil {
 		if auth.agentConn != nil {
 			auth.agentConn.Close()
@@ -405,7 +411,7 @@ func dial(input SSHInput, resolvedIP, jumpResolvedIP string) (*dialResult, error
 	}
 
 	// Open a TCP tunnel through the jump host to the target
-	tunnelConn, err := jumpClient.Dial("tcp", targetAddr)
+	tunnelConn, err := jumpClient.DialContext(ctx, "tcp", targetAddr)
 	if err != nil {
 		jumpClient.Close()
 		if jumpAgentConn != nil {
@@ -418,7 +424,12 @@ func dial(input SSHInput, resolvedIP, jumpResolvedIP string) (*dialResult, error
 	}
 
 	// Establish SSH over the tunnel
-	ncc, chans, reqs, err := gossh.NewClientConn(tunnelConn, targetAddr, config)
+	// Closing an SSH channel alone can leave a read waiting for the jump server.
+	stopJump := context.AfterFunc(ctx, func() { jumpClient.Close() })
+	client, err := handshakeSSH(ctx, tunnelConn, targetAddr, config)
+	if !stopJump() && err == nil {
+		err = ctx.Err()
+	}
 	if err != nil {
 		tunnelConn.Close()
 		jumpClient.Close()
@@ -430,8 +441,6 @@ func dial(input SSHInput, resolvedIP, jumpResolvedIP string) (*dialResult, error
 		}
 		return nil, fmt.Errorf("SSH handshake through tunnel failed: %w", err)
 	}
-
-	client := gossh.NewClient(ncc, chans, reqs)
 
 	// Wrap the jump client so it is closed when the session is removed.
 	// We use a jumpCloser that closes both the final client's underlying
@@ -448,9 +457,30 @@ func dial(input SSHInput, resolvedIP, jumpResolvedIP string) (*dialResult, error
 	}, nil
 }
 
+func dialSSH(ctx context.Context, addr string, cfg *gossh.ClientConfig) (*gossh.Client, error) {
+	raw, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	return handshakeSSH(ctx, raw, addr, cfg)
+}
+
+func handshakeSSH(ctx context.Context, raw net.Conn, addr string, cfg *gossh.ClientConfig) (*gossh.Client, error) {
+	stop := context.AfterFunc(ctx, func() { raw.Close() })
+	conn, chans, reqs, err := gossh.NewClientConn(raw, addr, cfg)
+	if !stop() || ctx.Err() != nil {
+		raw.Close()
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		return nil, err
+	}
+	return gossh.NewClient(conn, chans, reqs), nil
+}
+
 // dialJumpHost establishes an SSH connection to the jump/bastion host.
 // jumpResolvedIP is the pre-resolved address from SSRF check.
-func dialJumpHost(input SSHInput, jumpResolvedIP string) (*gossh.Client, net.Conn, error) {
+func dialJumpHost(ctx context.Context, input SSHInput, jumpResolvedIP string) (*gossh.Client, net.Conn, error) {
 	jumpInput := SSHInput{
 		Host:       input.JumpHost,
 		PortInt:    input.JumpPortInt,
@@ -488,7 +518,7 @@ func dialJumpHost(input SSHInput, jumpResolvedIP string) (*gossh.Client, net.Con
 		jumpDialHost = jumpResolvedIP
 	}
 	jumpAddr := formatAddr(jumpDialHost, input.JumpPortInt)
-	client, err := gossh.Dial("tcp", jumpAddr, jumpConfig)
+	client, err := dialSSH(ctx, jumpAddr, jumpConfig)
 	if err != nil {
 		if jumpAuth.agentConn != nil {
 			jumpAuth.agentConn.Close()

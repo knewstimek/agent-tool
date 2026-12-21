@@ -107,6 +107,25 @@ func allowedBroker(c vault.Credentials, addr string) bool {
 	return false
 }
 
+// A named metadata lookup in DialLeader can create a missing topic.
+func existingPartition(ctx context.Context, d *kafka.Dialer, addr string, in BrokerInput) (*kafka.Conn, error) {
+	bootstrap, err := d.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	defer bootstrap.Close()
+	parts, err := bootstrap.ReadPartitions()
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range parts {
+		if p.Topic == in.Topic && p.ID == in.Partition {
+			return d.DialPartition(ctx, "tcp", addr, p)
+		}
+	}
+	return nil, kafka.UnknownTopicOrPartition
+}
+
 func runKafka(ctx context.Context, c vault.Credentials, in BrokerInput) (string, error) {
 	d := kafka.Dialer{DialFunc: func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if !allowedBroker(c, addr) {
@@ -117,7 +136,13 @@ func runKafka(ctx context.Context, c vault.Credentials, in BrokerInput) (string,
 	if c.User != "" {
 		d.SASLMechanism = plain.Mechanism{Username: c.User, Password: c.Password}
 	}
-	conn, err := d.DialLeader(ctx, "tcp", address(c), in.Topic, in.Partition)
+	var conn *kafka.Conn
+	var err error
+	if in.Operation == "publish" {
+		conn, err = d.DialLeader(ctx, "tcp", address(c), in.Topic, in.Partition)
+	} else {
+		conn, err = existingPartition(ctx, &d, address(c), in)
+	}
 	if err != nil {
 		return "", err
 	}

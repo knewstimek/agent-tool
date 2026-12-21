@@ -194,22 +194,14 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input HTTPReqInput) (
 		if input.ProxyURL != "" {
 			return errorResult("cannot combine ssh_profile and proxy_url")
 		}
-		route, err = ssh.OpenRoute(ctx, routeName)
+		connectCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutSec)*time.Second)
+		route, err = ssh.OpenRoute(connectCtx, routeName)
+		cancel()
 		if err != nil {
 			return errorResult(err.Error())
 		}
 		tr := client.Transport.(*http.Transport)
-		direct := tr.DialContext
-		tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(addr)
-			if err != nil {
-				return nil, err
-			}
-			if !strings.EqualFold(host, parsedURL.Hostname()) {
-				return direct(ctx, network, addr)
-			}
-			return route.DialContext(ctx, "tcp", net.JoinHostPort(ip, port))
-		}
+		tr.DialContext = routedDial(route.DialContext, parsedURL.Hostname(), ip)
 		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	}
 
@@ -224,7 +216,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input HTTPReqInput) (
 	}
 
 	httpReq.Header.Set("User-Agent", defaultUserAgent)
-	if input.Body != "" {
+	if input.Body != "" || input.ProfileKind == vault.OCI && (input.Method == "POST" || input.Method == "PUT" || input.Method == "PATCH") {
 		httpReq.Header.Set("Content-Type", input.ContentType)
 	}
 	// Apply custom headers, but block hop-by-hop headers that could
@@ -331,6 +323,23 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input HTTPReqInput) (
 		Content: []mcp.Content{&mcp.TextContent{Text: result}},
 		IsError: resp.StatusCode >= 400,
 	}, HTTPReqOutput{Result: result, StatusCode: resp.StatusCode}, nil
+}
+
+func routedDial(dial func(context.Context, string, string) (net.Conn, error), origin, ip string) func(context.Context, string, string) (net.Conn, error) {
+	return func(ctx context.Context, _ string, addr string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		target := ip
+		if !strings.EqualFold(host, origin) {
+			target, _, err = common.CheckHostSSRF(ctx, host, common.GetAllowHTTPPrivate(), "http")
+			if err != nil {
+				return nil, fmt.Errorf("SSH-routed authentication host blocked or unresolved")
+			}
+		}
+		return dial(ctx, "tcp", net.JoinHostPort(target, port))
+	}
 }
 
 func Register(server *mcp.Server) {

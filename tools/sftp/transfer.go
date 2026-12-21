@@ -194,7 +194,7 @@ func startAsyncUpload(input SFTPInput) (string, error) {
 }
 
 // startAsyncDownload starts a background download and returns the transfer ID.
-func startAsyncDownload(input SFTPInput) (string, error) {
+func startAsyncDownload(ctx context.Context, input SFTPInput) (string, error) {
 	if err := validateRemotePath(input.RemotePath); err != nil {
 		return "", err
 	}
@@ -207,7 +207,7 @@ func startAsyncDownload(input SFTPInput) (string, error) {
 
 	// We need to check remote file size, which requires SSH connection
 	sshInput := toSSHInput(input)
-	sshClient, _, err := ssh.GetClient(sshInput)
+	sshClient, _, err := ssh.GetClientContext(ctx, sshInput)
 	if err != nil {
 		return "", fmt.Errorf("SSH connection failed: %s", ssh.SanitizeError(err, sshInput))
 	}
@@ -264,7 +264,7 @@ func runAsyncUpload(ctx context.Context, entry *transferEntry, input SFTPInput) 
 	defer entry.cancel()
 
 	sshInput := toSSHInput(input)
-	sshClient, _, err := ssh.GetClient(sshInput)
+	sshClient, _, err := ssh.GetClientContext(ctx, sshInput)
 	if err != nil {
 		entry.mu.Lock()
 		entry.Status = "failed"
@@ -351,7 +351,7 @@ func runAsyncDownload(ctx context.Context, entry *transferEntry, input SFTPInput
 	defer entry.cancel()
 
 	sshInput := toSSHInput(input)
-	sshClient, _, err := ssh.GetClient(sshInput)
+	sshClient, _, err := ssh.GetClientContext(ctx, sshInput)
 	if err != nil {
 		entry.mu.Lock()
 		entry.Status = "failed"

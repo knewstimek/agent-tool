@@ -1,6 +1,7 @@
 package ssh
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -237,6 +238,10 @@ func (p *sessionPool) reaper() {
 // since it has no resolved IP context. Callers (sftp, handler) must call
 // common.CheckHostSSRF before calling GetClient.
 func GetClient(input SSHInput) (*gossh.Client, bool, error) {
+	return GetClientContext(context.Background(), input)
+}
+
+func GetClientContext(ctx context.Context, input SSHInput) (*gossh.Client, bool, error) {
 	if err := validateInput(&input); err != nil {
 		return nil, false, err
 	}
@@ -245,7 +250,7 @@ func GetClient(input SSHInput) (*gossh.Client, bool, error) {
 		// No resolved IP available — dial by hostname.
 		// This is acceptable because callers must perform SSRF checks before
 		// calling GetClient, and the pool reuses existing connections.
-		return dial(input, "", "")
+		return dial(ctx, input, "", "")
 	})
 }
 

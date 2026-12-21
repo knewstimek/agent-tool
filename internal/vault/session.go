@@ -64,6 +64,9 @@ func load(ctx context.Context, kind, name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return sessionRequest(ctx, path, "/use", body)
+}
+func sessionRequest(ctx context.Context, path, operation string, body []byte) ([]byte, error) {
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return dialSession(ctx, sessionID(path))
@@ -72,7 +75,7 @@ func load(ctx context.Context, kind, name string) ([]byte, error) {
 	}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
-	req, err := http.NewRequestWithContext(ctx, "POST", "http://vault.local/use", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, "POST", "http://vault.local"+operation, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -103,8 +106,17 @@ func serve(ctx context.Context, s *Store, key cipher.AEAD, ready func()) error {
 	server := &http.Server{
 		ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, MaxHeaderBytes: 4096,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method != "POST" || r.URL.Path != "/use" || !strings.EqualFold(r.Host, "vault.local") || r.Header.Get("Origin") != "" {
+			if r.Method != "POST" || (r.URL.Path != "/use" && r.URL.Path != "/rotate") || !strings.EqualFold(r.Host, "vault.local") || r.Header.Get("Origin") != "" {
 				http.Error(w, "invalid request", http.StatusBadRequest)
+				return
+			}
+			if r.URL.Path == "/rotate" {
+				var rotation tokenRotation
+				if json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPayload)).Decode(&rotation) != nil || ctx.Err() != nil || rotateToken(r.Context(), s.Path, key, rotation) != nil {
+					http.Error(w, "cannot rotate credential", http.StatusConflict)
+					return
+				}
+				w.WriteHeader(http.StatusOK)
 				return
 			}
 			var p lookup

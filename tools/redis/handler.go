@@ -155,7 +155,9 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input RedisInput) (*m
 
 	opts := newRedisOptions(input, connectAddr, port, db, timeout)
 
-	route, err := ssh.OpenRoute(ctx, input.SSHProfile)
+	opCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	route, err := ssh.OpenRoute(opCtx, input.SSHProfile)
 	if err != nil {
 		return errorResult(err.Error())
 	}
@@ -176,9 +178,6 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input RedisInput) (*m
 	}
 	client := goredis.NewClient(opts)
 	defer client.Close()
-
-	opCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 
 	// Build command args: command + args as []interface{}
 	cmdArgs := make([]interface{}, 0, 1+len(input.Args))

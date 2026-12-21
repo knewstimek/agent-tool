@@ -52,6 +52,12 @@ func TestServiceProfiles(t *testing.T) {
 				c.Endpoint = "https://iaas.test.oraclecloud.com"
 				c.PrivateKey = private
 				c.AccessKeyID = "tenant/user/aa:bb"
+				for _, method := range []string{"POST", "PUT", "PATCH"} {
+					empty, _ := http.NewRequest(method, c.Endpoint, nil)
+					if err := signOCI(empty, c, "", time.Now()); err != nil || empty.Header.Get("Content-Type") != defaultContentType || empty.Header.Get("X-Content-Sha256") == "" {
+						t.Fatalf("missing empty %s headers: %v", method, err)
+					}
+				}
 			case "ncloud":
 				c.Endpoint = ""
 			case "azure":
@@ -74,7 +80,7 @@ func TestServiceProfiles(t *testing.T) {
 					}
 					return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"access_token":"fixture-oauth","token_type":"Bearer","expires_in":3600}`))}, nil
 				})}
-				c.Token, err = accessToken(t.Context(), client, tc.kind, c)
+				c.Token, err = accessToken(t.Context(), client, tc.kind, c, "")
 				if err != nil || c.Token != "fixture-oauth" {
 					t.Fatal("token exchange failed", err)
 				}

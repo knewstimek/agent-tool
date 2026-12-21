@@ -86,6 +86,17 @@ func TestPersistentVaultLifecycle(t *testing.T) {
 		}
 	}
 
+	oauth := Credentials{Endpoint: "https://example.invalid", TokenURL: "https://example.invalid/token", AccessKeyID: "fixture", Auth: "refresh_token", RefreshToken: "original"}
+	oauthRaw, _ := json.Marshal(oauth)
+	if _, err := s.update(ctx, key, Profile{Kind: OAuth2, Name: "rotating"}, 0, oauthRaw, "put"); err != nil {
+		t.Fatal(err)
+	}
+	if err := RotateRefreshToken(ctx, "rotating", oauth, "rotated"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Resolve(ctx, OAuth2, "rotating"); err != nil || got.RefreshToken != "rotated" {
+		t.Fatal("unlock session did not save rotation", err)
+	}
 	p := Profile{Kind: Cloudflare, Name: "example", Metadata: Metadata{Description: "DNS access"}}
 	if _, err := s.update(ctx, key, p, 0, nil, "metadata"); err == nil {
 		t.Fatal("revision conflict was missed")
