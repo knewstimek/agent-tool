@@ -39,8 +39,8 @@ type HTTPReqInput struct {
 	NoDoH             interface{}       `json:"no_doh,omitempty" jsonschema:"Disable DNS over HTTPS (default false)"`
 	NoECH             interface{}       `json:"no_ech,omitempty" jsonschema:"Disable Encrypted Client Hello (default false)"`
 	MaxResponseKB     interface{}       `json:"max_response_kb,omitempty" jsonschema:"Maximum response body size in KB. Default: 32, Max: 128"`
-	ConnectionProfile string            `json:"connection_profile,omitempty" jsonschema:"Encrypted Cloudflare or AWS profile from profile_search."`
-	ProfileKind       string            `json:"profile_kind,omitempty" jsonschema:"cloudflare or aws, required with connection_profile."`
+	ConnectionProfile string            `json:"connection_profile,omitempty" jsonschema:"Encrypted HTTP profile from profile_search."`
+	ProfileKind       string            `json:"profile_kind,omitempty" jsonschema:"Match the vault kind. See tools/credential_vault."`
 }
 
 type HTTPReqOutput struct {
@@ -66,7 +66,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input HTTPReqInput) (
 	}
 
 	// SSRF policy check — warn on private IP access (helps detect prompt injection)
-	_, ssrfWarning, ssrfErr := common.CheckHostSSRF(ctx, parsedURL.Hostname(), !profileRequest && common.GetAllowHTTPPrivate(), "http")
+	_, ssrfWarning, ssrfErr := common.CheckHostSSRF(ctx, parsedURL.Hostname(), (!profileRequest || localEndpoint(input.ProfileKind)) && common.GetAllowHTTPPrivate(), "http")
 	if ssrfErr != nil {
 		return errorResult(ssrfErr.Error())
 	}
@@ -160,11 +160,11 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input HTTPReqInput) (
 	redact := func(text string) string { return text }
 	maxReadBytes := maxRespBytes + 1
 	if profileRequest {
-		redact, err = authorizeProfile(ctx, httpReq, input)
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		redact, err = authorizeProfile(ctx, httpReq, input, client)
 		if err != nil {
 			return errorResult(err.Error())
 		}
-		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		// Leave room to redact credentials that straddle the displayed boundary.
 		maxReadBytes += 256 * 1024
 	}
@@ -245,7 +245,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input HTTPReqInput) (
 
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
-		Name: "httpreq",
+		Name:        "httpreq",
 		Description: `Send HTTP requests with bounded inline responses. Private addresses are blocked by default. For files use download.`,
 	}, Handle)
 }

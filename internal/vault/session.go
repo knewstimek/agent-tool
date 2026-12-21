@@ -36,7 +36,7 @@ func Resolve(ctx context.Context, kind, name string) (Credentials, error) {
 }
 
 func load(ctx context.Context, kind, name string) ([]byte, error) {
-	if !validKind(kind) || !validName(name) {
+	if !ValidKind(kind) || !validName(name) {
 		return nil, ErrNotFound
 	}
 	store, err := Open()
@@ -108,7 +108,7 @@ func serve(ctx context.Context, s *Store, key cipher.AEAD, ready func()) error {
 				return
 			}
 			var p lookup
-			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&p); err != nil || !validKind(p.Kind) || !validName(p.Name) {
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&p); err != nil || !ValidKind(p.Kind) || !validName(p.Name) {
 				http.Error(w, "invalid lookup", http.StatusBadRequest)
 				return
 			}

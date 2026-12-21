@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"agent-tool/internal/vault"
 	"agent-tool/tools/ssh"
 	"agent-tool/tools/toolbox"
 
@@ -376,6 +377,15 @@ func TestProfileSearchThroughCoreLiteToolbox(t *testing.T) {
 	if !result.IsError || strings.Contains(result.Content[0].(*mcp.TextContent).Text, path) {
 		t.Fatal("missing configured file must give a path-free tool error")
 	}
+	fixture := filepath.Join(dir, "api.json")
+	if err := os.WriteFile(fixture, []byte(`{"endpoint":"https://example.invalid","token":"private-fixture"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := vault.RunCLI(t.Context(), []string{"put", "api", "reports", "--input", fixture}); err != nil {
+		t.Fatal(err)
+	}
+	check(map[string]any{"kind": "api"}, "reports", 1, 0)
+	check(map[string]any{"kind": "api", "query": "private"}, "", 0, 0)
 }
 
 func TestToolDescriptionsStayActionable(t *testing.T) {

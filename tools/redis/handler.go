@@ -4,10 +4,13 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"net"
+	"strconv"
 	"strings"
 	"time"
 
 	"agent-tool/common"
+	"agent-tool/internal/vault"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	goredis "github.com/redis/go-redis/v9"
@@ -43,16 +46,18 @@ var dangerousCommands = map[string]bool{
 }
 
 type RedisInput struct {
-	Host           string      `json:"host" jsonschema:"Redis server hostname or IP address,required"`
-	Port           interface{} `json:"port,omitempty" jsonschema:"Redis port number. Default: 6379"`
-	Password       string      `json:"password,omitempty" jsonschema:"Password for authentication"`
-	DB             interface{} `json:"db,omitempty" jsonschema:"Redis database number. Default: 0"`
-	Command        string      `json:"command" jsonschema:"Redis command (e.g. GET, SET, HGETALL),required"`
-	Args           []string    `json:"args,omitempty" jsonschema:"Command arguments"`
-	TimeoutSec     interface{} `json:"timeout_sec,omitempty" jsonschema:"Command timeout in seconds. Default: 30, Max: 120"`
-	TLS            interface{} `json:"tls,omitempty" jsonschema:"Use TLS encryption (default false)"`
-	MaxValueChars  int         `json:"max_value_chars,omitempty" jsonschema:"Maximum characters displayed per value. Default: 200, Max: 10000"`
-	MaxOutputChars int         `json:"max_output_chars,omitempty" jsonschema:"Total chars (default 32768, max 131072)"`
+	Host              string      `json:"host,omitempty" jsonschema:"Redis hostname or IP unless using connection_profile"`
+	ConnectionProfile string      `json:"connection_profile,omitempty" jsonschema:"Redis vault profile. Omit connection fields."`
+	User              string      `json:"user,omitempty" jsonschema:"Redis ACL username"`
+	Port              interface{} `json:"port,omitempty" jsonschema:"Redis port number. Default: 6379"`
+	Password          string      `json:"password,omitempty" jsonschema:"Password for authentication"`
+	DB                interface{} `json:"db,omitempty" jsonschema:"Redis database number. Default: 0"`
+	Command           string      `json:"command" jsonschema:"Redis command (e.g. GET, SET, HGETALL),required"`
+	Args              []string    `json:"args,omitempty" jsonschema:"Command arguments"`
+	TimeoutSec        interface{} `json:"timeout_sec,omitempty" jsonschema:"Command timeout in seconds. Default: 30, Max: 120"`
+	TLS               interface{} `json:"tls,omitempty" jsonschema:"Use TLS encryption (default false)"`
+	MaxValueChars     int         `json:"max_value_chars,omitempty" jsonschema:"Maximum characters displayed per value. Default: 200, Max: 10000"`
+	MaxOutputChars    int         `json:"max_output_chars,omitempty" jsonschema:"Total chars (default 32768, max 131072)"`
 }
 
 type RedisOutput struct {
@@ -60,6 +65,16 @@ type RedisOutput struct {
 }
 
 func Handle(ctx context.Context, req *mcp.CallToolRequest, input RedisInput) (*mcp.CallToolResult, RedisOutput, error) {
+	if name := strings.TrimSpace(input.ConnectionProfile); name != "" {
+		if input.Host != "" || input.Port != nil || input.User != "" || input.Password != "" || input.DB != nil || input.TLS != nil {
+			return errorResult("omit connection fields with connection_profile")
+		}
+		c, err := vault.Resolve(ctx, vault.Redis, name)
+		if err != nil {
+			return errorResult(err.Error())
+		}
+		input.Host, input.Port, input.User, input.Password, input.DB, input.TLS = c.Host, c.Port, c.User, c.Password, c.Database, *c.TLS
+	}
 	// Validate required fields
 	input.Host = strings.TrimSpace(input.Host)
 	if input.Host == "" {
@@ -120,6 +135,9 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input RedisInput) (*m
 	// Use resolved IP for connection to prevent DNS rebinding (TOCTOU).
 	resolvedIP, ssrfWarning, ssrfErr := common.CheckHostSSRF(ctx, input.Host, common.GetAllowRedisPrivate(), "redis")
 	if ssrfErr != nil {
+		if input.ConnectionProfile != "" {
+			return errorResult("Redis host blocked or unresolved; check allow_redis_private")
+		}
 		return errorResult(ssrfErr.Error())
 	}
 	connectAddr := input.Host
@@ -146,6 +164,15 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input RedisInput) (*m
 
 	cmd := client.Do(opCtx, cmdArgs...)
 	if cmd.Err() != nil {
+		if input.ConnectionProfile != "" && cmd.Err() != goredis.Nil {
+			msg := sanitizeError(cmd.Err(), input.Password)
+			for _, v := range []string{input.Host, connectAddr, input.User} {
+				if v != "" {
+					msg = strings.ReplaceAll(msg, v, "[redacted]")
+				}
+			}
+			return errorResult("Redis error: " + msg)
+		}
 		return errorResult(fmt.Sprintf("Redis error: %s", sanitizeError(cmd.Err(), input.Password)))
 	}
 
@@ -153,6 +180,9 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input RedisInput) (*m
 
 	// Prepend SSRF warning if connecting to a private IP
 	if ssrfWarning != "" {
+		if input.ConnectionProfile != "" {
+			ssrfWarning = "Private Redis address"
+		}
 		result = ssrfWarning + "\n\n" + result
 		result, _ = common.TruncateRunes(result, input.MaxOutputChars, outputTruncatedSuffix)
 	}
@@ -164,7 +194,8 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input RedisInput) (*m
 
 func newRedisOptions(input RedisInput, connectAddr string, port, db int, timeout time.Duration) *goredis.Options {
 	opts := &goredis.Options{
-		Addr:         fmt.Sprintf("%s:%d", connectAddr, port),
+		Addr:         net.JoinHostPort(connectAddr, strconv.Itoa(port)),
+		Username:     input.User,
 		Password:     input.Password,
 		DB:           db,
 		DialTimeout:  timeout,
@@ -256,7 +287,7 @@ func sanitizeError(err error, password string) string {
 
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
-		Name: "redis",
+		Name:        "redis",
 		Description: `Run one Redis command per connection. Pass the command name separately from args.`,
 	}, Handle)
 }

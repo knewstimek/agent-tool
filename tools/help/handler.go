@@ -393,17 +393,26 @@ Nonzero exits set IsError. result_only returns stdout/stderr/exit_code JSON.
 Use output_mode=head or tail to change the default head_tail retention.
 
 ## profile_search
-Find named SSH/SFTP, MySQL, Cloudflare, and AWS connections by non-secret profile metadata.
+Find SSH/SFTP, database and HTTP profiles by non-secret metadata.
 Use kind to filter. Omit query to list. Every word matches part of a name, alias, description, or tag, ignoring case.
 Vault results appear first. Set storage to vault or legacy to filter, and check warnings when a source could not be read.
 Use limit (default 20, max 100) and pass next_offset as offset with the same filters to continue.
-Pass connection_profile to ssh, sftp, mysql, or httpreq. For httpreq also pass profile_kind (aws or cloudflare).
+Pass connection_profile to ssh, sftp, mysql, redis, sql or httpreq. For sql and httpreq, set profile_kind to the returned kind.
 Through toolbox: operation=call, tool=profile_search, arguments={"kind":"mysql","query":"reporting"}.
 For registration and revision history see tools/credential_vault.
 
 ## credential_vault
 Register encrypted connection profiles. The default local vault opens automatically.
 Run agent-tool vault put KIND NAME --help for connection flags. Secrets are entered without echo.
+Kinds for ssh, mysql and redis match the tool name. Use postgres, mssql or oracle for sql.
+For databases use --host, --user, --database and optional --port. Use the service name for Oracle and a DB number for Redis. TLS defaults on.
+For httpreq use cloudflare, aws or one of the following profiles with --endpoint https://HOST[:PORT].
+api --auth bearer|basic|api_key|custom_header accepts one credential. Use --header for custom_header or to override X-API-Key.
+github and gitlab default to api.github.com and gitlab.com. Use GitLab /api/v4/ paths.
+s3 takes --region and the exact object store origin. Include the bucket in the path for path-style access.
+oci takes --key-file for the signing PEM. Enter tenancy/user/fingerprint when prompted. ncloud defaults to ncloud.apigw.ntruss.com.
+gcp takes --service-account FILE and optional --scope. azure uses tenant, client ID and secret with optional --scope and defaults to management.azure.com.
+docker and kubernetes take --cert-file and --key-file plus optional --ca-file. Omit both client files for a Kubernetes token.
 An optional vault created with vault init --passphrase requires vault unlock before connecting.
 Use vault list and vault history KIND NAME to read revisions. Pass --revision N on edits, replacement, and deletion.
 Run agent-tool vault import-ssh to copy legacy profiles under new names ending in -vault while keeping the original JSON and keys.
@@ -440,7 +449,7 @@ Atomic file write (temp file + rename). Auto-creates parent directories.
 
 ## httpreq
 Execute HTTP requests with any method (GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS).
-Vault profiles use connection_profile and profile_kind. Cloudflare uses api.cloudflare.com/client/v4/. AWS uses the profile's fixed HTTPS origin and SigV4. Vault requests do not follow redirects or accept a proxy override.
+Set connection_profile and profile_kind from profile_search. Use the exact HTTPS origin, or api.cloudflare.com/client/v4/ for Cloudflare. Vault requests reject proxy overrides and stop at redirects. See tools/credential_vault.
 ECH and DoH enabled by default. Cloud metadata SSRF protection. HTTP and SOCKS5 proxy support.
 DLP: POST/PUT/PATCH bodies are scanned for sensitive data (PEM keys, AWS keys, tokens, .env dumps) and blocked before transmission.
 Response body is truncated at max_response_kb. Binary responses show Content-Type and size only.
@@ -510,8 +519,14 @@ Set tls=true to use verified TLS 1.2 or newer.
 Defaults: max_rows=1000, max_columns=100, max_value_chars=200,
 max_output_chars=32768 (max 131072). Use SQL LIMIT/OFFSET for deterministic paging.
 
+## sql
+Run a statement with a postgres, mssql or oracle vault profile.
+Set connection_profile, profile_kind and query. Set exec=true for statements without result rows.
+Defaults to 1000 rows and 30 seconds. Private hosts follow allow_mysql_private.
+
 ## redis
 Execute Redis commands on a Redis server.
+With connection_profile, omit host, port, user, password, db and tls.
 Supports any Redis command (GET, SET, HGETALL, etc.) via command + args.
 Results are formatted by type (string, integer, array, nil).
 Supports TLS connections. Connection is opened and closed per call.

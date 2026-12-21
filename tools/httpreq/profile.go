@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
-	"net/url"
 	"path"
 	"strings"
 	"time"
@@ -17,10 +16,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 )
 
-func authorizeProfile(ctx context.Context, req *http.Request, input HTTPReqInput) (func(string) string, error) {
+func authorizeProfile(ctx context.Context, req *http.Request, input HTTPReqInput, client *http.Client) (func(string) string, error) {
 	kind := strings.ToLower(strings.TrimSpace(input.ProfileKind))
-	if kind != vault.Cloudflare && kind != vault.AWS {
-		return nil, fmt.Errorf("profile_kind must be cloudflare or aws when connection_profile is used")
+	if !vault.IsHTTP(kind) {
+		return nil, fmt.Errorf("expected HTTP profile_kind; see tools/credential_vault")
 	}
 	if input.ProxyURL != "" {
 		return nil, fmt.Errorf("proxy_url is unavailable for vault requests")
@@ -28,7 +27,7 @@ func authorizeProfile(ctx context.Context, req *http.Request, input HTTPReqInput
 	for name := range input.Headers {
 		switch strings.ToLower(strings.TrimSpace(name)) {
 		case "authorization", "proxy-authorization", "x-auth-key", "x-auth-email",
-			"x-amz-security-token", "x-amz-date", "x-amz-content-sha256":
+			"x-ncp-apigw-timestamp", "x-ncp-iam-access-key", "x-ncp-apigw-signature-v2", "private-token", "x-amz-security-token", "x-amz-date", "x-amz-content-sha256":
 			return nil, fmt.Errorf("authentication headers are managed by the vault profile")
 		}
 	}
@@ -36,12 +35,26 @@ func authorizeProfile(ctx context.Context, req *http.Request, input HTTPReqInput
 	if err != nil {
 		return nil, err
 	}
+	if err := checkOrigin(req, kind, c); err != nil {
+		return nil, err
+	}
+	switch kind {
+	case vault.Docker, vault.Kubernetes:
+		if err := configureClientTLS(client, c); err != nil {
+			return nil, err
+		}
+	case vault.GCP, vault.Azure:
+		c.Token, err = accessToken(ctx, client, kind, c)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return signProfile(ctx, req, kind, c, input.Body, time.Now().UTC())
 }
 
 func signProfile(ctx context.Context, req *http.Request, kind string, c vault.Credentials, body string, now time.Time) (func(string) string, error) {
-	if req.URL.Scheme != "https" || req.URL.User != nil || req.URL.Fragment != "" || req.URL.Hostname() != req.URL.Host {
-		return nil, fmt.Errorf("vault requests require a canonical HTTPS URL without user info, explicit port, or fragment")
+	if err := checkOrigin(req, kind, c); err != nil {
+		return nil, err
 	}
 	var secrets []string
 	switch kind {
@@ -51,10 +64,38 @@ func signProfile(ctx context.Context, req *http.Request, kind string, c vault.Cr
 		}
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 		secrets = []string{c.Token}
-	case vault.AWS:
-		endpoint, _ := url.Parse(c.Endpoint)
-		if endpoint == nil || req.URL.Host != endpoint.Host {
-			return nil, fmt.Errorf("request URL does not match this profile's fixed AWS HTTPS origin")
+	case vault.API, vault.GitHub, vault.GitLab, vault.Azure, vault.GCP, vault.Kubernetes, vault.Docker:
+		name, value := "Authorization", "Bearer "+c.Token
+		switch {
+		case kind == vault.Docker || kind == vault.Kubernetes && c.Certificate != "":
+			return func(s string) string { return s }, nil
+		case kind == vault.GitLab:
+			name, value = "Private-Token", c.Token
+		case kind == vault.API && c.Auth == "basic":
+			req.SetBasicAuth(c.User, c.Password)
+			secrets = []string{strings.TrimPrefix(req.Header.Get(name), "Basic "), c.Password, c.User}
+		case kind == vault.API && (c.Auth == "custom_header" || c.Auth == "api_key"):
+			name, value = c.Header, c.Token
+		}
+		if secrets == nil {
+			if _, ok := req.Header[http.CanonicalHeaderKey(name)]; ok {
+				return nil, fmt.Errorf("profile header already supplied")
+			}
+			req.Header.Set(name, value)
+			secrets = []string{c.Token}
+		}
+	case vault.NCloud:
+		secrets = signNCloud(req, c, now)
+	case vault.OCI:
+		if err := signOCI(req, c, body, now); err != nil {
+			return nil, err
+		}
+		auth := req.Header.Get("Authorization")
+		_, sig, _ := strings.Cut(auth, `signature="`)
+		secrets = []string{auth, strings.TrimSuffix(sig, `"`), c.AccessKeyID}
+	case vault.S3, vault.AWS:
+		if kind == vault.S3 {
+			c.Service = "s3"
 		}
 		for param := range req.URL.Query() {
 			switch strings.ToLower(param) {

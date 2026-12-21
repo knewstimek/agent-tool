@@ -215,8 +215,8 @@ func verifyKey(key cipher.AEAD, check []byte) bool {
 	return err == nil && string(plain) == "agent-tool-vault-v1"
 }
 
-func validKind(kind string) bool {
-	return kind == SSH || kind == MySQL || kind == Cloudflare || kind == AWS
+func ValidKind(kind string) bool {
+	return kind == SSH || kind == MySQL || kind == Redis || IsSQL(kind) || IsHTTP(kind)
 }
 
 func validName(name string) bool {
@@ -228,7 +228,7 @@ func aad(kind, name string, revision int64, metadata []byte) []byte {
 }
 
 func (s *Store) update(ctx context.Context, key cipher.AEAD, p Profile, expected int64, payload []byte, operation string) (int64, error) {
-	if !validKind(p.Kind) || !validName(p.Name) || expected < 0 {
+	if !ValidKind(p.Kind) || !validName(p.Name) || expected < 0 {
 		return 0, fmt.Errorf("invalid kind, profile name, or expected revision")
 	}
 	if _, err := s.db.ExecContext(ctx, "PRAGMA secure_delete = ON"); err != nil {

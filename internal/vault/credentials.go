@@ -7,10 +7,18 @@ import (
 	"io"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
 type Credentials struct {
+	Auth        string `json:"auth,omitempty"`
+	Header      string `json:"header,omitempty"`
+	Scope       string `json:"scope,omitempty"`
+	Tenant      string `json:"tenant,omitempty"`
+	Certificate string `json:"certificate,omitempty"`
+	CA          string `json:"ca,omitempty"`
+
 	Host     string `json:"host,omitempty"`
 	Port     int    `json:"port,omitempty"`
 	User     string `json:"user,omitempty"`
@@ -68,6 +76,24 @@ func Decode(kind string, payload []byte) (Credentials, error) {
 				return c, fmt.Errorf("invalid jump port")
 			}
 		}
+	case Redis, Postgres, MSSQL, Oracle:
+		if strings.TrimSpace(c.Host) == "" || c.Port < 0 || c.Port > 65535 {
+			return c, fmt.Errorf("invalid database host or port")
+		}
+		if c.TLS == nil {
+			on := true
+			c.TLS = &on
+		}
+		if kind == Redis {
+			if c.Database == "" {
+				c.Database = "0"
+			}
+			if n, err := strconv.Atoi(c.Database); err != nil || n < 0 {
+				return c, fmt.Errorf("invalid Redis database")
+			}
+		} else if c.User == "" || c.Database == "" || c.Password == "" {
+			return c, fmt.Errorf("user, password and database are required")
+		}
 	case Cloudflare:
 		if c.Token == "" || strings.ContainsAny(c.Token, " \t\r\n") {
 			return c, fmt.Errorf("Cloudflare needs a valid API token")
@@ -82,7 +108,7 @@ func Decode(kind string, payload []byte) (Credentials, error) {
 			return c, fmt.Errorf("AWS endpoint must be an HTTPS origin in amazonaws.com or amazonaws.com.cn")
 		}
 	default:
-		return c, fmt.Errorf("unknown profile kind")
+		return c, validateHTTP(kind, &c)
 	}
 	return c, nil
 }

@@ -427,7 +427,7 @@ SFTP 비동기 전송의 조회·취소는 시작한 MCP 세션에서만 가능�
 
 ### 암호화 접속 프로필
 
-SSH·SFTP, MySQL, Cloudflare, AWS 자격 증명은 보관소에 등록하고 `profile_search`로 찾을 수 있습니다. 설정과 리비전 관리 방법은 `agent_tool_help(topic="tools/credential_vault")`를 참고하세요.
+SSH·SFTP, MySQL, Redis, `sql`(PostgreSQL·SQL Server·Oracle), `httpreq`(API·클라우드·Git·컨테이너·S3) 프로필은 보관소에 등록하고 `profile_search`로 찾을 수 있습니다. 설정과 리비전 관리 방법은 `agent_tool_help(topic="tools/credential_vault")`를 참고하세요.
 
 ### 기존 로컬 SSH/SFTP 접속 프로필
 
@@ -533,7 +533,7 @@ AES-256-CBC, HMAC-SHA-256을 사용하고, OpenSSH 출력은 최신 암호화 �
 | `allow_symlinks` | tar 압축 해제 시 symlink 생성 허용 | `false` |
 | `workspace` | 명시적 로컬 루트. 미설정 시 첫 MCP 클라이언트 root, 이후 cwd 사용 | _(MCP root/cwd)_ |
 | `allow_http_private` | webfetch/download/httpreq의 사설 IP 접근 허용 | `false` |
-| `allow_mysql_private` | mysql 도구의 사설 IP 접근 허용 | `true` |
+| `allow_mysql_private` | mysql 및 sql 도구의 사설 IP 접근 허용 | `true` |
 | `allow_redis_private` | redis 도구의 사설 IP 접근 허용 | `true` |
 | `allow_ssh_private` | ssh/sftp 도구의 사설 IP 접근 허용 | `true` |
 | `enable_doh` | DNS over HTTPS 글로벌 활성화 (webfetch/download/httpreq/dnslookup) | `true` |

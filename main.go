@@ -268,6 +268,7 @@ func toolSpecs(server *mcp.Server) []toolbox.Spec {
 		{Name: "netcheck", Group: "remote", Register: func() { netcheck.Register(server) }},
 
 		{Name: "query", Group: "data", Register: func() { query.Register(server) }},
+		{Name: "sql", Group: "data", Register: func() { mysqltool.RegisterSQL(server) }},
 		{Name: "mysql", Group: "data", Register: func() { mysqltool.Register(server) }},
 		{Name: "redis", Group: "data", Register: func() { redistool.Register(server) }},
 

@@ -18,7 +18,7 @@ import (
 
 type profileSearchInput struct {
 	Query   string `json:"query,omitempty" jsonschema:"Words to match across profile names, aliases, descriptions, and tags. Omit to list profiles."`
-	Kind    string `json:"kind,omitempty" jsonschema:"Filter by ssh, sftp, mysql, cloudflare, or aws."`
+	Kind    string `json:"kind,omitempty" jsonschema:"Filter by vault kind or sftp. See tools/credential_vault."`
 	Storage string `json:"storage,omitempty" jsonschema:"Filter by vault or legacy. By default encrypted vault profiles appear first."`
 	Limit   int    `json:"limit,omitempty" jsonschema:"Maximum results per page, default 20, up to 100."`
 	Offset  int    `json:"offset,omitempty" jsonschema:"Use the previous next_offset with the same query to continue."`
@@ -49,7 +49,7 @@ const (
 func RegisterProfileSearch(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name:        "profile_search",
-		Description: "Find SSH/SFTP, MySQL, Cloudflare, or AWS profiles. Encrypted vault profiles appear first. Pass a result's connection_profile to the matching tool.",
+		Description: "Find SSH/SFTP, database and API profiles. Encrypted vault profiles appear first. Pass a result's connection_profile to the matching tool.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, handleProfileSearch)
 }
@@ -66,10 +66,8 @@ func handleProfileSearch(ctx context.Context, _ *mcp.CallToolRequest, input prof
 	if kind == "sftp" {
 		kind = vault.SSH
 	}
-	switch kind {
-	case "", vault.SSH, vault.MySQL, vault.Cloudflare, vault.AWS:
-	default:
-		return nil, profileSearchOutput{}, fmt.Errorf("kind must be ssh, sftp, mysql, cloudflare, or aws")
+	if kind != "" && !vault.ValidKind(kind) {
+		return nil, profileSearchOutput{}, fmt.Errorf("unknown kind; see tools/credential_vault")
 	}
 	storage := strings.ToLower(strings.TrimSpace(input.Storage))
 	if storage != "" && storage != storageVault && storage != storageLegacy {

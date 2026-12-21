@@ -18,7 +18,7 @@ import (
 
 const cliUsage = `agent-tool vault init [--passphrase]
 agent-tool vault unlock [--duration 8h]  (only for passphrase vaults)
-agent-tool vault list [ssh|mysql|cloudflare|aws]
+agent-tool vault list [KIND]
 agent-tool vault import-ssh [--suffix=-vault]
 agent-tool vault put KIND NAME [--revision N] [--description TEXT] [--alias NAME] [--tag TAG] [connection flags]
 agent-tool vault metadata KIND NAME --revision N [--description TEXT] [--alias NAME] [--tag TAG]
@@ -112,7 +112,7 @@ func RunCLI(ctx context.Context, args []string) error {
 		if len(args) == 2 {
 			kind = args[1]
 		}
-		if len(args) > 2 || (kind != "" && !validKind(kind)) {
+		if len(args) > 2 || (kind != "" && !ValidKind(kind)) {
 			return fmt.Errorf("usage: agent-tool vault list [KIND]")
 		}
 		store, err := open(path, "ro")
@@ -126,7 +126,7 @@ func RunCLI(ctx context.Context, args []string) error {
 		}
 		return printJSON(list)
 	case "put", "metadata", "history", "delete":
-		if len(args) < 3 || !validKind(args[1]) || !validName(args[2]) {
+		if len(args) < 3 || !ValidKind(args[1]) || !validName(args[2]) {
 			return fmt.Errorf("usage: agent-tool vault %s KIND NAME", command)
 		}
 		profile := Profile{Kind: args[1], Name: args[2]}
@@ -165,13 +165,13 @@ func changeProfile(ctx context.Context, path, operation string, p Profile, args 
 		flags.Var((*stringsFlag)(&p.Tags), "tag", "Searchable tag; repeat for multiple")
 	}
 	var c Credentials
-	var importPath, keyPath, jumpKeyPath string
+	var importPath, keyPath, jumpKeyPath, certPath, caPath, accountPath string
 	var fromStdin, promptPassphrase, promptJumpPassphrase, alsoPassword, tls bool
 	if operation == "put" {
 		flags.StringVar(&importPath, "input", "", "Import credential JSON from an existing file")
 		flags.BoolVar(&fromStdin, "stdin", false, "Import credential JSON from standard input")
 		switch p.Kind {
-		case SSH, MySQL:
+		case SSH, MySQL, Redis, Postgres, MSSQL, Oracle:
 			flags.StringVar(&c.Host, "host", "", "Server hostname or IP address")
 			flags.IntVar(&c.Port, "port", 0, "Server port")
 			flags.StringVar(&c.User, "user", "", "Server username")
@@ -190,10 +190,30 @@ func changeProfile(ctx context.Context, path, operation string, p Profile, args 
 			flags.StringVar(&c.JumpUser, "jump-user", "", "ProxyJump user")
 			flags.StringVar(&jumpKeyPath, "jump-key-file", "", "Import ProxyJump private key bytes")
 			flags.BoolVar(&promptJumpPassphrase, "jump-key-passphrase", false, "Prompt for ProxyJump key passphrase")
-		case MySQL:
+		case MySQL, Redis, Postgres, MSSQL, Oracle:
 			flags.StringVar(&c.Database, "database", "", "Default database name")
 			flags.BoolVar(&tls, "tls", true, "Use verified TLS")
 			c.TLS = &tls
+		case API, OCI, NCloud, GCP, Azure, S3, Docker, Kubernetes, GitLab, GitHub:
+			flags.StringVar(&c.Endpoint, "endpoint", "", "Fixed HTTPS origin")
+			switch p.Kind {
+			case API:
+				flags.StringVar(&c.Auth, "auth", "bearer", "bearer, basic, api_key or custom_header")
+				flags.StringVar(&c.Header, "header", "", "API key or custom header name")
+			case OCI:
+				flags.StringVar(&keyPath, "key-file", "", "RSA signing key PEM")
+			case GCP:
+				flags.StringVar(&accountPath, "service-account", "", "Service account JSON file")
+				flags.StringVar(&c.Scope, "scope", "https://www.googleapis.com/auth/cloud-platform", "OAuth scopes separated by spaces")
+			case Azure:
+				flags.StringVar(&c.Scope, "scope", "", "Resource /.default scope (defaults to endpoint + /.default)")
+			case S3:
+				flags.StringVar(&c.Region, "region", "us-east-1", "Signing region")
+			case Docker, Kubernetes:
+				flags.StringVar(&caPath, "ca-file", "", "Server CA PEM")
+				flags.StringVar(&certPath, "cert-file", "", "Client certificate PEM")
+				flags.StringVar(&keyPath, "key-file", "", "Client key PEM")
+			}
 		case AWS:
 			flags.StringVar(&c.Service, "service", "", "AWS signing service, for example sts")
 			flags.StringVar(&c.Region, "region", "", "AWS signing region")
@@ -233,6 +253,21 @@ func changeProfile(ctx context.Context, path, operation string, p Profile, args 
 		case importPath != "":
 			payload, err = readLocalFile(importPath)
 		default:
+			if accountPath != "" {
+				if err = loadAccount(accountPath, &c); err != nil {
+					return err
+				}
+			}
+			for dest, path := range map[*string]string{&c.CA: caPath, &c.Certificate: certPath} {
+				if path != "" {
+					data, e := readLocalFile(path)
+					if e != nil {
+						return e
+					}
+					*dest = string(data)
+					clear(data)
+				}
+			}
 			err = collectCredentials(p.Kind, &c, keyPath, jumpKeyPath, promptPassphrase, promptJumpPassphrase, alsoPassword)
 			if err == nil {
 				payload, err = json.Marshal(c)
@@ -294,6 +329,35 @@ func collectCredentials(kind string, c *Credentials, keyPath, jumpKeyPath string
 		}
 	case MySQL:
 		prompt("MySQL password", &c.Password)
+	case Redis, Postgres, MSSQL, Oracle:
+		prompt("Database password", &c.Password)
+	case API:
+		if c.Auth == "basic" {
+			prompt("Username", &c.User)
+			prompt("Password", &c.Password)
+		} else {
+			prompt("Token or header value", &c.Token)
+		}
+	case GitHub, GitLab:
+		prompt("API token", &c.Token)
+	case Docker, Kubernetes:
+		key(keyPath, &c.PrivateKey)
+		if kind == Kubernetes && keyPath == "" {
+			prompt("Service account token", &c.Token)
+		}
+	case OCI:
+		key(keyPath, &c.PrivateKey)
+		prompt("Tenancy OCID/user OCID/key fingerprint", &c.AccessKeyID)
+	case NCloud, S3:
+		prompt("Access key ID", &c.AccessKeyID)
+		prompt("Secret key", &c.SecretAccessKey)
+		if kind == S3 {
+			prompt("Optional session token", &c.SessionToken)
+		}
+	case Azure:
+		prompt("Tenant ID", &c.Tenant)
+		prompt("Client ID", &c.AccessKeyID)
+		prompt("Client secret", &c.SecretAccessKey)
 	case Cloudflare:
 		prompt("Cloudflare API token", &c.Token)
 	case AWS:
