@@ -8,6 +8,7 @@ import (
 	"agent-tool/common"
 	"agent-tool/tools/analyze"
 	copytool "agent-tool/tools/copy"
+	"agent-tool/tools/httpreq"
 	mysqltool "agent-tool/tools/mysql"
 	"agent-tool/tools/sftp"
 	"agent-tool/tools/ssh"
@@ -264,6 +265,7 @@ func TestCompactDescribeSupportsFrequentDeferredOperations(t *testing.T) {
 func TestEveryCompactShapeReferencesRegisteredFields(t *testing.T) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "v1"}, nil)
 	m := NewManager(server, []Spec{
+		{Name: "httpreq", Group: "remote", Register: func() { httpreq.Register(server) }},
 		{Name: "analyze", Group: "analysis", Register: func() { analyze.Register(server) }},
 		{Name: "copy", Group: "file", Register: func() { copytool.Register(server) }},
 		{Name: "mysql", Group: "data", Register: func() { mysqltool.Register(server) }},

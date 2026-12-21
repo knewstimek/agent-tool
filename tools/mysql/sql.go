@@ -13,6 +13,7 @@ import (
 
 	"agent-tool/common"
 	"agent-tool/internal/vault"
+	"agent-tool/tools/ssh"
 	"github.com/lib/pq"
 	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -20,16 +21,17 @@ import (
 )
 
 type SQLInput struct {
-	ProfileKind       string `json:"profile_kind" jsonschema:"postgres, mssql or oracle"`
+	SSHProfile        string `json:"ssh_profile,omitempty" jsonschema:"Optional SSH profile. Defaults to the saved route."`
+	ProfileKind       string `json:"profile_kind,omitempty" jsonschema:"postgres, mssql, oracle or mongodb. Omit for a unique name."`
 	ConnectionProfile string `json:"connection_profile" jsonschema:"Vault profile name"`
-	Query             string `json:"query" jsonschema:"One SQL statement"`
+	Query             string `json:"query" jsonschema:"SQL statement or MongoDB command in Extended JSON"`
 	Exec              bool   `json:"exec,omitempty" jsonschema:"Set true for statements without result rows"`
 	MaxRows           int    `json:"max_rows,omitempty" jsonschema:"Default 1000, max 10000"`
 	TimeoutSec        int    `json:"timeout_sec,omitempty" jsonschema:"Default 30, max 120"`
 }
 
 func RegisterSQL(server *mcp.Server) {
-	common.SafeAddTool(server, &mcp.Tool{Name: "sql", Description: "Run SQL with a PostgreSQL, SQL Server or Oracle vault profile. Set exec for writes without returned rows."}, handleSQL)
+	common.SafeAddTool(server, &mcp.Tool{Name: "sql", Description: "Run SQL with a PostgreSQL, SQL Server or Oracle vault profile. MongoDB accepts JSON commands. Set exec for writes without returned rows."}, handleSQL)
 }
 
 type fixedDialer struct {
@@ -41,7 +43,7 @@ func (d fixedDialer) DialContext(ctx context.Context, network, _ string) (net.Co
 	if network != "tcp" && network != "tcp4" && network != "tcp6" {
 		return nil, fmt.Errorf("expected TCP")
 	}
-	return (&net.Dialer{}).DialContext(ctx, "tcp", d.addr)
+	return ssh.CurrentRoute(d.ctx).DialContext(ctx, "tcp", d.addr)
 }
 func (d fixedDialer) Dial(network, addr string) (net.Conn, error) {
 	return d.DialContext(d.ctx, network, addr)
@@ -93,8 +95,15 @@ func sqlConnector(ctx context.Context, kind string, c vault.Credentials, ip stri
 }
 
 func handleSQL(ctx context.Context, _ *mcp.CallToolRequest, input SQLInput) (*mcp.CallToolResult, MySQLOutput, error) {
+	if input.ProfileKind == "" {
+		kind, err := vault.UniqueKind(ctx, input.ConnectionProfile, vault.IsSQL)
+		if err != nil {
+			return errorResult(err.Error())
+		}
+		input.ProfileKind = kind
+	}
 	if !vault.IsSQL(input.ProfileKind) || strings.TrimSpace(input.ConnectionProfile) == "" || strings.TrimSpace(input.Query) == "" {
-		return errorResult("provide profile_kind (postgres, mssql or oracle), connection_profile and query")
+		return errorResult("provide profile_kind (postgres, mssql, oracle or mongodb), connection_profile and query")
 	}
 	if input.MaxRows < 0 || input.MaxRows > hardMaxRows || input.TimeoutSec < 0 || input.TimeoutSec > maxTimeoutSec {
 		return errorResult("max_rows must be 0..10000 and timeout_sec 0..120")
@@ -114,6 +123,18 @@ func handleSQL(ctx context.Context, _ *mcp.CallToolRequest, input SQLInput) (*mc
 	ip, warning, err := common.CheckHostSSRF(ctx, c.Host, common.GetAllowMySQLPrivate(), "mysql")
 	if err != nil {
 		return errorResult("database host blocked or unresolved; check allow_mysql_private")
+	}
+	name, err := ssh.SelectRoute(input.SSHProfile, c.SSHProfile)
+	if err != nil {
+		return errorResult(err.Error())
+	}
+	ctx, closeRoute, err := ssh.WithRoute(ctx, name)
+	if err != nil {
+		return errorResult(err.Error())
+	}
+	defer closeRoute()
+	if input.ProfileKind == vault.MongoDB {
+		return mongoQuery(ctx, c, ip, input, warning != "")
 	}
 	conn, err := sqlConnector(ctx, input.ProfileKind, c, ip, input.TimeoutSec)
 	if err != nil {

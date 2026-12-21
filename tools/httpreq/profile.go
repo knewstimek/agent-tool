@@ -16,7 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 )
 
-func authorizeProfile(ctx context.Context, req *http.Request, input HTTPReqInput, client *http.Client) (func(string) string, func(), error) {
+func authorizeProfile(ctx context.Context, req *http.Request, input HTTPReqInput, client *http.Client, c vault.Credentials) (func(string) string, func(), error) {
 	kind := strings.ToLower(strings.TrimSpace(input.ProfileKind))
 	if !vault.IsHTTP(kind) {
 		return nil, nil, fmt.Errorf("expected HTTP profile_kind; see tools/credential_vault")
@@ -31,10 +31,7 @@ func authorizeProfile(ctx context.Context, req *http.Request, input HTTPReqInput
 			return nil, nil, fmt.Errorf("authentication headers are managed by the vault profile")
 		}
 	}
-	c, err := vault.Resolve(ctx, kind, strings.TrimSpace(input.ConnectionProfile))
-	if err != nil {
-		return nil, nil, err
-	}
+	var err error
 	if err := checkOrigin(req, kind, c); err != nil {
 		return nil, nil, err
 	}

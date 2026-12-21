@@ -140,7 +140,7 @@ func readLogin(r io.Reader, kind string, c *Credentials) error {
 	}
 	user, pass := item.Login.Username, item.Login.Password
 	switch kind {
-	case SSH, Redis, MySQL, Oracle, MSSQL, Postgres, SMB, MQTT, AMQP, Kafka, VMware, Synology:
+	case SSH, MongoDB, Redis, MySQL, Oracle, MSSQL, Postgres, SMB, MQTT, AMQP, Kafka, VMware, Synology:
 		c.User, c.Password = user, pass
 	case API, WebDAV:
 		if c.Auth == "basic" {

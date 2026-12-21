@@ -11,11 +11,13 @@ import (
 
 	"agent-tool/common"
 	"agent-tool/internal/vault"
+	"agent-tool/tools/ssh"
 	"github.com/hirochachacha/go-smb2"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type SMBInput struct {
+	SSHProfile        string `json:"ssh_profile,omitempty" jsonschema:"Optional SSH profile. Defaults to the saved route."`
 	ConnectionProfile string `json:"connection_profile" jsonschema:"SMB vault profile"`
 	Operation         string `json:"operation" jsonschema:"list, read or write"`
 	Path              string `json:"path,omitempty" jsonschema:"Share-relative path. Defaults to root for list."`
@@ -57,6 +59,15 @@ func handleSMB(ctx context.Context, _ *mcp.CallToolRequest, in SMBInput) (*mcp.C
 	if err != nil {
 		return result("", err)
 	}
+	route, err := ssh.SelectRoute(in.SSHProfile, c.SSHProfile)
+	if err != nil {
+		return result("", err)
+	}
+	ctx, cleanup, err := ssh.WithRoute(ctx, route)
+	if err != nil {
+		return result("", err)
+	}
+	defer cleanup()
 	conn, err := dial(ctx, address(c), common.GetAllowSSHPrivate(), "ssh", false)
 	if err != nil {
 		return result("", fmt.Errorf("SMB connection failed; check host and allow_ssh_private"))

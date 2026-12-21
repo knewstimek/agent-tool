@@ -13,6 +13,7 @@ import (
 
 	"agent-tool/common"
 	"agent-tool/internal/vault"
+	"agent-tool/tools/ssh"
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -34,6 +35,7 @@ const (
 )
 
 type MySQLInput struct {
+	SSHProfile        string      `json:"ssh_profile,omitempty" jsonschema:"Optional SSH profile. Defaults to the saved route."`
 	Host              string      `json:"host,omitempty" jsonschema:"MySQL server hostname or IP address. Required without connection_profile."`
 	Port              interface{} `json:"port,omitempty" jsonschema:"MySQL port number. Default: 3306"`
 	User              string      `json:"user,omitempty" jsonschema:"MySQL username. Required without connection_profile."`
@@ -59,6 +61,10 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input MySQLInput) (*m
 			return errorResult("vault MySQL profiles cannot be combined with connection or TLS overrides")
 		}
 		credential, err := vault.Resolve(ctx, vault.MySQL, name)
+		if err != nil {
+			return errorResult(err.Error())
+		}
+		input.SSHProfile, err = ssh.SelectRoute(input.SSHProfile, credential.SSHProfile)
 		if err != nil {
 			return errorResult(err.Error())
 		}
@@ -145,7 +151,15 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input MySQLInput) (*m
 	// Configure the connection directly instead of relying on the server's
 	// session defaults. AgentTool queries are UTF-8, so every new connection
 	// must declare utf8mb4 before it executes user SQL.
+	route, err := ssh.OpenRoute(ctx, input.SSHProfile)
+	if err != nil {
+		return errorResult(err.Error())
+	}
+	defer route.Close()
 	cfg := mysql.NewConfig()
+	if route != nil {
+		cfg.DialFunc = route.DialContext
+	}
 	cfg.User = input.User
 	cfg.Passwd = input.Password
 	cfg.Net = "tcp"

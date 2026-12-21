@@ -11,6 +11,7 @@ import (
 
 	"agent-tool/common"
 	"agent-tool/internal/vault"
+	"agent-tool/tools/ssh"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	goredis "github.com/redis/go-redis/v9"
@@ -46,6 +47,7 @@ var dangerousCommands = map[string]bool{
 }
 
 type RedisInput struct {
+	SSHProfile        string      `json:"ssh_profile,omitempty" jsonschema:"Optional SSH profile. Defaults to the saved route."`
 	Host              string      `json:"host,omitempty" jsonschema:"Redis hostname or IP unless using connection_profile"`
 	ConnectionProfile string      `json:"connection_profile,omitempty" jsonschema:"Redis vault profile. Omit connection fields."`
 	User              string      `json:"user,omitempty" jsonschema:"Redis ACL username"`
@@ -70,6 +72,10 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input RedisInput) (*m
 			return errorResult("omit connection fields with connection_profile")
 		}
 		c, err := vault.Resolve(ctx, vault.Redis, name)
+		if err != nil {
+			return errorResult(err.Error())
+		}
+		input.SSHProfile, err = ssh.SelectRoute(input.SSHProfile, c.SSHProfile)
 		if err != nil {
 			return errorResult(err.Error())
 		}
@@ -149,6 +155,25 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input RedisInput) (*m
 
 	opts := newRedisOptions(input, connectAddr, port, db, timeout)
 
+	route, err := ssh.OpenRoute(ctx, input.SSHProfile)
+	if err != nil {
+		return errorResult(err.Error())
+	}
+	defer route.Close()
+	if route != nil {
+		opts.Dialer = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			conn, err := route.DialContext(ctx, network, addr)
+			if err != nil || opts.TLSConfig == nil {
+				return conn, err
+			}
+			secure := tls.Client(conn, opts.TLSConfig)
+			if err := secure.HandshakeContext(ctx); err != nil {
+				conn.Close()
+				return nil, err
+			}
+			return secure, nil
+		}
+	}
 	client := goredis.NewClient(opts)
 	defer client.Close()
 

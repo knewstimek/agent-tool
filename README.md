@@ -437,7 +437,9 @@ connection; creation fails when no owned entry is available for eviction.
 
 ### Encrypted connection profiles
 
-Find encrypted SSH/SFTP, MySQL, Redis, `sql` (PostgreSQL, SQL Server, Oracle), `smb`, `broker` (MQTT, AMQP, Kafka) and `httpreq` (API, cloud, Git, containers, S3, OAuth, Telegram, VMware, Synology, Bitwarden and WebDAV) profiles with `profile_search`. See `agent_tool_help(topic="tools/credential_vault")` for setup and revisions.
+Find encrypted SSH/SFTP, MySQL, Redis, `sql` (PostgreSQL, SQL Server, Oracle, MongoDB), `smb`, `broker` (MQTT, AMQP, Kafka) and `httpreq` (API, cloud, Git, containers, S3, OAuth, Telegram, VMware, Synology, Bitwarden and WebDAV) profiles with `profile_search`. See `agent_tool_help(topic="tools/credential_vault")` for setup and revisions.
+
+Save an SSH route with `--ssh-profile` or manage loopback tunnels with `ssh`. Use `httpreq` for webhooks, SSE, WebSockets and OpenAPI/Swagger indexes. See `tools/ssh` and `tools/httpreq` in help.
 
 ### Legacy local SSH/SFTP connection profiles
 

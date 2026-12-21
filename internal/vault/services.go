@@ -26,12 +26,14 @@ const (
 	Docker     = "docker"
 	Kubernetes = "kubernetes"
 	Redis      = "redis"
+	MongoDB    = "mongodb"
+	Webhook    = "webhook"
 	Postgres   = "postgres"
 	MSSQL      = "mssql"
 	Oracle     = "oracle"
 )
 
-func IsSQL(k string) bool { return k == Postgres || k == MSSQL || k == Oracle }
+func IsSQL(k string) bool { return k == MongoDB || k == Postgres || k == MSSQL || k == Oracle }
 func IsHTTP(k string) bool {
 	switch k {
 	case Telegram, VMware, Synology, Bitwarden, OAuth2, WebDAV, API, OCI, NCloud, Azure, GCP, GitHub, GitLab, S3, Docker, Kubernetes, AWS, Cloudflare:

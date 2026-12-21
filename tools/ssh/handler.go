@@ -26,8 +26,13 @@ const (
 )
 
 type SSHInput struct {
-	RemoteRoot  string `json:"remote_root,omitempty" jsonschema:"Absolute remote working directory or @name/subpath (directory_alias); saved in returned connection_id and shared by SSH/SFTP"`
-	RemoteShell string `json:"remote_shell,omitempty" jsonschema:"SSH default shell for remote_root: posix, cmd, powershell. Default: cmd for Windows drive roots, posix otherwise"`
+	TunnelID    string   `json:"tunnel_id,omitempty" jsonschema:"ID for tunnel_close"`
+	Mode        string   `json:"mode,omitempty" jsonschema:"Tunnel mode local, remote or dynamic (SOCKS5)"`
+	ListenPort  int      `json:"listen_port,omitempty" jsonschema:"Loopback port, 0 selects a free port"`
+	Targets     []string `json:"targets,omitempty" jsonschema:"Allowed host:port destinations, one for local or remote"`
+	TTL         int      `json:"ttl_sec,omitempty" jsonschema:"Tunnel lifetime in seconds, default 1800, max 86400"`
+	RemoteRoot  string   `json:"remote_root,omitempty" jsonschema:"Absolute remote working directory or @name/subpath (directory_alias); saved in returned connection_id and shared by SSH/SFTP"`
+	RemoteShell string   `json:"remote_shell,omitempty" jsonschema:"SSH default shell for remote_root: posix, cmd, powershell. Default: cmd for Windows drive roots, posix otherwise"`
 	// Resolved int values set by validateInput after FlexInt conversion.
 	// Not exported in JSON; used internally after validation.
 	PortInt       int `json:"-"`
@@ -43,7 +48,7 @@ type SSHInput struct {
 	UseAgent         interface{} `json:"use_agent,omitempty" jsonschema:"SSH agent (default true without other authentication)"`
 	Command          string      `json:"command,omitempty" jsonschema:"Command to execute on the remote server"`
 	PowerShellScript string      `json:"powershell_script,omitempty" jsonschema:"Windows PowerShell script text (UTF-8, max 4 MiB), mutually exclusive with command. Uploaded through SSH stdin and deleted after execution; avoids Windows command-line length limits"`
-	Operation        string      `json:"operation,omitempty" jsonschema:"Operation: execute (default), start, status, wait, tail, cancel"`
+	Operation        string      `json:"operation,omitempty" jsonschema:"execute (default), start, status, wait, tail, cancel, tunnel_open, tunnel_list or tunnel_close"`
 	Background       bool        `json:"background,omitempty" jsonschema:"Start a background SSH job and return job_id immediately. Alias for operation=start"`
 	JobID            string      `json:"job_id,omitempty" jsonschema:"Background SSH job ID for status, wait, tail, or cancel"`
 	WaitSec          int         `json:"wait_sec,omitempty" jsonschema:"For operation=wait: seconds to block (default 30, max 300)"`
@@ -102,6 +107,9 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input SSHInput) (*mcp
 		} else {
 			op = "execute"
 		}
+	}
+	if strings.HasPrefix(op, "tunnel_") {
+		return tunnelOperation(ctx, op, input)
 	}
 	if op == "status" || op == "tail" || op == "cancel" || op == "wait" {
 		return handleJobOperation(ctx, op, input)
@@ -337,7 +345,7 @@ func textOf(r *mcp.CallToolResult) string {
 func Register(server *mcp.Server) {
 	common.SafeAddYieldingTool(server, &mcp.Tool{
 		Name:        "ssh",
-		Description: `Execute remote commands. Prefer connection_profile or reuse connection_id. remote_root persists with that ID for SSH/SFTP. Windows CMD with remote_root requires PowerShell. For long commands use start, then wait/status/tail/cancel with job_id.`,
+		Description: `Execute remote commands or manage SSH tunnels (see tools/ssh). Prefer connection_profile or reuse connection_id. remote_root persists with that ID for SSH/SFTP. Windows CMD with remote_root requires PowerShell. For long commands use start, then wait/status/tail/cancel with job_id.`,
 	}, Handle)
 }
 

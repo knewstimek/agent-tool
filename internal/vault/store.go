@@ -216,7 +216,7 @@ func verifyKey(key cipher.AEAD, check []byte) bool {
 }
 
 func ValidKind(kind string) bool {
-	return kind == SSH || kind == MySQL || kind == Redis || IsProtocol(kind) || IsSQL(kind) || IsHTTP(kind)
+	return kind == Webhook || kind == SSH || kind == MySQL || kind == Redis || IsProtocol(kind) || IsSQL(kind) || IsHTTP(kind)
 }
 
 func validName(name string) bool {
@@ -351,4 +351,32 @@ func (s *Store) ciphertext(ctx context.Context, kind, name string) (int64, []byt
 		err = ErrDeleted
 	}
 	return revision, metadata, ciphertext, err
+}
+
+func UniqueKind(ctx context.Context, name string, accept func(string) bool) (string, error) {
+	if name == "" {
+		return "", fmt.Errorf("connection_profile is required")
+	}
+	s, err := Open()
+	if err != nil {
+		return "", fmt.Errorf("vault unavailable")
+	}
+	defer s.Close()
+	profiles, err := s.Profiles(ctx, "", false)
+	if err != nil {
+		return "", fmt.Errorf("cannot read profiles")
+	}
+	kind := ""
+	for _, p := range profiles {
+		if p.Name == name && accept(p.Kind) {
+			if kind != "" {
+				return "", fmt.Errorf("ambiguous connection_profile; specify profile_kind")
+			}
+			kind = p.Kind
+		}
+	}
+	if kind == "" {
+		return "", fmt.Errorf("no matching profile")
+	}
+	return kind, nil
 }

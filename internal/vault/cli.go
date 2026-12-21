@@ -171,8 +171,17 @@ func changeProfile(ctx context.Context, path, operation string, p Profile, args 
 		flags.StringVar(&importPath, "input", "", "Import credential JSON from an existing file")
 		flags.BoolVar(&bwItem, "bw-item-stdin", false, "Read one Bitwarden login item from stdin")
 		flags.BoolVar(&fromStdin, "stdin", false, "Import credential JSON from standard input")
+		if IsSQL(p.Kind) || p.Kind == Redis || p.Kind == MySQL || IsProtocol(p.Kind) || IsHTTP(p.Kind) {
+			flags.StringVar(&c.SSHProfile, "ssh-profile", "", "SSH profile for TCP forwarding")
+		}
+		if p.Kind == MongoDB {
+			flags.StringVar(&c.AuthSource, "auth-source", "", "MongoDB authentication database (defaults to selected database)")
+		}
 		switch p.Kind {
-		case SMB, MQTT, AMQP, Kafka, SSH, MySQL, Redis, Postgres, MSSQL, Oracle:
+		case Webhook:
+			flags.IntVar(&c.Port, "port", 0, "Loopback receiver port, default automatic")
+			flags.StringVar(&c.Auth, "auth", "bearer", "bearer or github HMAC-SHA256")
+		case SMB, MQTT, AMQP, Kafka, SSH, MySQL, Redis, MongoDB, Postgres, MSSQL, Oracle:
 			flags.StringVar(&c.Host, "host", "", "Server hostname or IP address")
 			flags.IntVar(&c.Port, "port", 0, "Server port")
 			flags.StringVar(&c.User, "user", "", "Server username")
@@ -191,7 +200,7 @@ func changeProfile(ctx context.Context, path, operation string, p Profile, args 
 			flags.StringVar(&c.JumpUser, "jump-user", "", "ProxyJump user")
 			flags.StringVar(&jumpKeyPath, "jump-key-file", "", "Import ProxyJump private key bytes")
 			flags.BoolVar(&promptJumpPassphrase, "jump-key-passphrase", false, "Prompt for ProxyJump key passphrase")
-		case MySQL, Redis, Postgres, MSSQL, Oracle:
+		case MySQL, Redis, MongoDB, Postgres, MSSQL, Oracle:
 			flags.StringVar(&c.Database, "database", "", "Default database name")
 			flags.BoolVar(&tls, "tls", true, "Use verified TLS")
 			c.TLS = &tls
@@ -306,8 +315,20 @@ func changeProfile(ctx context.Context, path, operation string, p Profile, args 
 		if err != nil {
 			return err
 		}
-		if _, err := Decode(p.Kind, payload); err != nil {
+		decoded, err := Decode(p.Kind, payload)
+		if err != nil {
 			return err
+		}
+		if c.SSHProfile != "" && (fromStdin || importPath != "") {
+			if decoded.SSHProfile != "" && decoded.SSHProfile != c.SSHProfile {
+				return fmt.Errorf("conflicting ssh_profile values")
+			}
+			decoded.SSHProfile = c.SSHProfile
+			clear(payload)
+			payload, err = json.Marshal(decoded)
+			if err != nil {
+				return err
+			}
 		}
 	}
 	p.Revision, err = store.update(ctx, key, p, *expected, payload, operation)
@@ -358,7 +379,7 @@ func collectCredentials(kind string, c *Credentials, keyPath, jumpKeyPath string
 		}
 	case MySQL:
 		prompt("MySQL password", &c.Password)
-	case Redis, Postgres, MSSQL, Oracle:
+	case Redis, MongoDB, Postgres, MSSQL, Oracle:
 		prompt("Database password", &c.Password)
 	case API:
 		if c.Auth == "basic" {
@@ -384,7 +405,7 @@ func collectCredentials(kind string, c *Credentials, keyPath, jumpKeyPath string
 		if c.User != "" {
 			prompt("Password", &c.Password)
 		}
-	case Telegram, GitHub, GitLab:
+	case Webhook, Telegram, GitHub, GitLab:
 		prompt("API token", &c.Token)
 	case Docker, Kubernetes:
 		key(keyPath, &c.PrivateKey)

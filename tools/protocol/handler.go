@@ -12,6 +12,7 @@ import (
 
 	"agent-tool/common"
 	"agent-tool/internal/vault"
+	"agent-tool/tools/ssh"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -66,7 +67,7 @@ func dial(ctx context.Context, addr string, private bool, policy string, secure 
 	if err != nil {
 		return nil, err
 	}
-	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", net.JoinHostPort(ip, port))
+	conn, err := ssh.CurrentRoute(ctx).DialContext(ctx, "tcp", net.JoinHostPort(ip, port))
 	if err != nil {
 		return nil, err
 	}
@@ -86,6 +87,7 @@ func dial(ctx context.Context, addr string, private bool, policy string, secure 
 }
 
 type BrokerInput struct {
+	SSHProfile        string `json:"ssh_profile,omitempty" jsonschema:"Optional SSH profile. Defaults to the saved route."`
 	ProfileKind       string `json:"profile_kind" jsonschema:"mqtt, amqp or kafka"`
 	ConnectionProfile string `json:"connection_profile" jsonschema:"Broker vault profile"`
 	Operation         string `json:"operation" jsonschema:"publish or read. AMQP also supports inspect and Kafka supports offsets."`
@@ -122,6 +124,15 @@ func handleBroker(ctx context.Context, _ *mcp.CallToolRequest, in BrokerInput) (
 	if err != nil {
 		return result("", err)
 	}
+	route, err := ssh.SelectRoute(in.SSHProfile, c.SSHProfile)
+	if err != nil {
+		return result("", err)
+	}
+	ctx, cleanup, err := ssh.WithRoute(ctx, route)
+	if err != nil {
+		return result("", err)
+	}
+	defer cleanup()
 	var text string
 	if kind == vault.Kafka {
 		text, err = runKafka(ctx, c, in)

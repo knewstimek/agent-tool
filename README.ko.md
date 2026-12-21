@@ -427,7 +427,9 @@ SFTP 비동기 전송의 조회·취소는 시작한 MCP 세션에서만 가능�
 
 ### 암호화 접속 프로필
 
-SSH·SFTP, MySQL, Redis, `sql`(PostgreSQL·SQL Server·Oracle), `smb`, `broker`(MQTT·AMQP·Kafka), `httpreq`(API·클라우드·Git·컨테이너·S3·OAuth·Telegram·VMware·Synology·Bitwarden·WebDAV) 프로필은 보관소에 등록하고 `profile_search`로 찾을 수 있습니다. 설정과 리비전 관리 방법은 `agent_tool_help(topic="tools/credential_vault")`를 참고하세요.
+SSH·SFTP, MySQL, Redis, `sql`(PostgreSQL·SQL Server·Oracle·MongoDB), `smb`, `broker`(MQTT·AMQP·Kafka), `httpreq`(API·클라우드·Git·컨테이너·S3·OAuth·Telegram·VMware·Synology·Bitwarden·WebDAV) 프로필은 보관소에 등록하고 `profile_search`로 찾을 수 있습니다. 설정과 리비전 관리 방법은 `agent_tool_help(topic="tools/credential_vault")`를 참고하세요.
+
+`--ssh-profile`로 경유지를 저장하거나 `ssh`에서 터널을 관리할 수 있습니다. 웹훅·SSE·WebSocket 연결과 OpenAPI/Swagger 명세 검색은 `httpreq`를 사용합니다. 도움말의 `tools/ssh`, `tools/httpreq`를 참고하세요.
 
 ### 기존 로컬 SSH/SFTP 접속 프로필
 

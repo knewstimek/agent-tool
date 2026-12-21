@@ -12,6 +12,8 @@ import (
 )
 
 type Credentials struct {
+	SSHProfile   string `json:"ssh_profile,omitempty"`
+	AuthSource   string `json:"auth_source,omitempty"`
 	TokenURL     string `json:"token_url,omitempty"`
 	RefreshToken string `json:"refresh_token,omitempty"`
 	Brokers      string `json:"brokers,omitempty"`
@@ -85,7 +87,11 @@ func Decode(kind string, payload []byte) (Credentials, error) {
 	case SMB, MQTT, AMQP, Kafka:
 		err := validateProtocol(kind, &c)
 		return c, err
-	case Redis, Postgres, MSSQL, Oracle:
+	case Webhook:
+		if c.Port < 0 || c.Port > 65535 || len(c.Token) < 16 || strings.ContainsAny(c.Token, "\r\n") || (c.Auth != "bearer" && c.Auth != "github") {
+			return c, fmt.Errorf("webhook requires bearer or github, a secret of at least 16 bytes and an optional port")
+		}
+	case Redis, MongoDB, Postgres, MSSQL, Oracle:
 		if strings.TrimSpace(c.Host) == "" || c.Port < 0 || c.Port > 65535 {
 			return c, fmt.Errorf("invalid database host or port")
 		}

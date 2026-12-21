@@ -1,15 +1,19 @@
 package httpreq
 
 import (
+	"agent-tool/internal/vault"
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"agent-tool/common"
+	"agent-tool/tools/ssh"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -29,8 +33,14 @@ var allowedMethods = map[string]bool{
 }
 
 type HTTPReqInput struct {
-	URL               string            `json:"url" jsonschema:"URL to send the request to,required"`
-	Method            string            `json:"method" jsonschema:"HTTP method. WebDAV profiles also support PROPFIND, MKCOL, COPY and MOVE.,required"`
+	Operation string `json:"operation,omitempty" jsonschema:"request (default), openapi, webhook_open, sse_open, ws_open, read, send, list or close"`
+	StreamID  string `json:"stream_id,omitempty" jsonschema:"ID returned by an open operation"`
+	Filter    string `json:"filter,omitempty" jsonschema:"OpenAPI path, method or operation text"`
+	TTL       int    `json:"ttl_sec,omitempty" jsonschema:"Stream lifetime, default 1800, max 86400"`
+
+	SSHProfile        string            `json:"ssh_profile,omitempty" jsonschema:"Optional SSH profile. Defaults to the saved route."`
+	URL               string            `json:"url,omitempty" jsonschema:"Request, stream or API specification URL"`
+	Method            string            `json:"method,omitempty" jsonschema:"Method required for request. Streams and openapi default to GET. WebDAV supports PROPFIND, MKCOL, COPY and MOVE."`
 	Body              string            `json:"body,omitempty" jsonschema:"Request body (string). Typically JSON for API calls"`
 	Headers           map[string]string `json:"headers,omitempty" jsonschema:"Custom HTTP headers (e.g. Authorization, Accept)"`
 	ContentType       string            `json:"content_type,omitempty" jsonschema:"Content-Type header. Default: application/json"`
@@ -49,6 +59,24 @@ type HTTPReqOutput struct {
 }
 
 func Handle(ctx context.Context, req *mcp.CallToolRequest, input HTTPReqInput) (*mcp.CallToolResult, HTTPReqOutput, error) {
+	ctx = common.WithToolRequest(ctx, req)
+	switch input.Operation {
+	case "", "request", "openapi", "ws_open", "sse_open":
+	case "webhook_open", "read", "send", "close", "list":
+		return streamControl(ctx, input)
+	default:
+		return errorResult("unknown operation; see tools/httpreq")
+	}
+	if input.Operation == "ws_open" {
+		if strings.HasPrefix(input.URL, "wss://") {
+			input.URL = "https://" + strings.TrimPrefix(input.URL, "wss://")
+		} else if strings.HasPrefix(input.URL, "ws://") {
+			input.URL = "http://" + strings.TrimPrefix(input.URL, "ws://")
+		}
+		if input.Body != "" || input.Method != "" && !strings.EqualFold(input.Method, "GET") {
+			return errorResult("use send after ws_open")
+		}
+	}
 	profileRequest := strings.TrimSpace(input.ConnectionProfile) != ""
 	if !profileRequest && input.ProfileKind != "" {
 		return errorResult("profile_kind requires connection_profile")
@@ -66,7 +94,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input HTTPReqInput) (
 	}
 
 	// SSRF policy check — warn on private IP access (helps detect prompt injection)
-	_, ssrfWarning, ssrfErr := common.CheckHostSSRF(ctx, parsedURL.Hostname(), (!profileRequest || localEndpoint(input.ProfileKind)) && common.GetAllowHTTPPrivate(), "http")
+	ip, ssrfWarning, ssrfErr := common.CheckHostSSRF(ctx, parsedURL.Hostname(), (!profileRequest || localEndpoint(input.ProfileKind)) && common.GetAllowHTTPPrivate(), "http")
 	if ssrfErr != nil {
 		return errorResult(ssrfErr.Error())
 	}
@@ -74,7 +102,10 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input HTTPReqInput) (
 	// Validate method
 	input.Method = strings.ToUpper(strings.TrimSpace(input.Method))
 	if input.Method == "" {
-		return errorResult("method is required")
+		if input.Operation == "" || input.Operation == "request" {
+			return errorResult("method is required")
+		}
+		input.Method = "GET"
 	}
 	if !allowedMethods[input.Method] && !(profileRequest && input.ProfileKind == "webdav" && davMethod(input.Method)) {
 		return errorResult(fmt.Sprintf("unsupported method: %s (GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS; DAV methods require a webdav profile)", input.Method))
@@ -129,7 +160,58 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input HTTPReqInput) (
 	if err != nil {
 		return errorResult(fmt.Sprintf("client setup failed: %v", err))
 	}
-	defer client.CloseIdleConnections()
+	var route *ssh.Route
+	var logout func()
+	cleanup := func() {
+		if logout != nil {
+			logout()
+		}
+		client.CloseIdleConnections()
+		route.Close()
+	}
+	handedOff := false
+	defer func() {
+		if !handedOff {
+			cleanup()
+		}
+	}()
+	var credential vault.Credentials
+	if profileRequest {
+		input.ProfileKind = strings.ToLower(strings.TrimSpace(input.ProfileKind))
+		if !vault.IsHTTP(input.ProfileKind) {
+			return errorResult("expected HTTP profile_kind")
+		}
+		credential, err = vault.Resolve(ctx, input.ProfileKind, strings.TrimSpace(input.ConnectionProfile))
+		if err != nil {
+			return errorResult(err.Error())
+		}
+	}
+	routeName, err := ssh.SelectRoute(input.SSHProfile, credential.SSHProfile)
+	if err != nil {
+		return errorResult(err.Error())
+	}
+	if routeName != "" {
+		if input.ProxyURL != "" {
+			return errorResult("cannot combine ssh_profile and proxy_url")
+		}
+		route, err = ssh.OpenRoute(ctx, routeName)
+		if err != nil {
+			return errorResult(err.Error())
+		}
+		tr := client.Transport.(*http.Transport)
+		direct := tr.DialContext
+		tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			if !strings.EqualFold(host, parsedURL.Hostname()) {
+				return direct(ctx, network, addr)
+			}
+			return route.DialContext(ctx, "tcp", net.JoinHostPort(ip, port))
+		}
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	}
 
 	// Build request
 	var bodyReader io.Reader
@@ -161,11 +243,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input HTTPReqInput) (
 	maxReadBytes := maxRespBytes + 1
 	if profileRequest {
 		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-		var logout func()
-		redact, logout, err = authorizeProfile(ctx, httpReq, input, client)
-		if logout != nil {
-			defer logout()
-		}
+		redact, logout, err = authorizeProfile(ctx, httpReq, input, client, credential)
 		if err != nil {
 			return errorResult(err.Error())
 		}
@@ -173,6 +251,11 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input HTTPReqInput) (
 		maxReadBytes += 256 * 1024
 	}
 
+	if input.Operation == "sse_open" || input.Operation == "ws_open" {
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		client.Transport.(*http.Transport).ResponseHeaderTimeout = time.Duration(timeoutSec) * time.Second
+		return openStream(ctx, input, httpReq, client, redact, cleanup, &handedOff, int(maxRespBytes))
+	}
 	// Execute
 	resp, err := common.DoRequestWithECH(ctx, client, httpReq, !noECH && common.GetEnableECH())
 	if err != nil {
@@ -186,6 +269,9 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input HTTPReqInput) (
 		return errorResult(msg)
 	}
 	defer resp.Body.Close()
+	if input.Operation == "openapi" && resp.StatusCode/100 == 2 {
+		return apiIndex(resp.Body, input.Filter, redact, int(maxRespBytes))
+	}
 
 	// Format response header
 	var sb strings.Builder
@@ -250,7 +336,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input HTTPReqInput) (
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name:        "httpreq",
-		Description: `Send HTTP requests with bounded inline responses. Private addresses are blocked by default. For files use download.`,
+		Description: `Send HTTP requests, index OpenAPI specs or manage webhook, SSE and WebSocket streams. See tools/httpreq. Private addresses are blocked by default. For files use download.`,
 	}, Handle)
 }
 

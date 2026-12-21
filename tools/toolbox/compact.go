@@ -97,17 +97,32 @@ var compactOperationShapes = map[string]map[string]operationShape{
 		},
 	},
 	"mysql": {
+		"profile": {fields: []string{"connection_profile", "ssh_profile", "query", "timeout_sec", "max_rows", "max_columns", "max_value_chars", "max_output_chars"}, required: []string{"connection_profile", "query"}},
 		"query": {
-			fields:   []string{"host", "port", "user", "password", "database", "query", "timeout_sec", "tls", "max_rows", "max_columns", "max_value_chars", "max_output_chars"},
+			fields:   []string{"ssh_profile", "host", "port", "user", "password", "database", "query", "timeout_sec", "tls", "max_rows", "max_columns", "max_value_chars", "max_output_chars"},
 			required: []string{"host", "user", "query"},
 		},
 	},
 	"ssh": {
+		"tunnel_open":  {fields: []string{"operation", "connection_profile", "mode", "targets", "listen_port", "ttl_sec"}, required: []string{"operation", "connection_profile", "mode", "targets"}},
+		"tunnel_close": {fields: []string{"operation", "tunnel_id"}, required: []string{"operation", "tunnel_id"}},
+		"tunnel_list":  {fields: []string{"operation"}, required: []string{"operation"}},
 		"execute": {
 			fields:             append(append([]string{}, connectionFields...), "operation", "command", "powershell_script", "timeout_sec", "max_output_chars", "output_mode", "quiet", "echo_command", "result_only"),
 			requiresCommand:    true,
 			requiresConnection: true,
 		},
+	},
+	"httpreq": {
+		"request":      {fields: []string{"operation", "url", "method", "headers", "body", "content_type", "timeout_sec", "max_response_kb", "connection_profile", "profile_kind", "ssh_profile", "proxy_url", "no_doh", "no_ech"}, required: []string{"url", "method"}},
+		"sse_open":     {fields: []string{"operation", "url", "method", "headers", "body", "content_type", "connection_profile", "profile_kind", "ssh_profile", "ttl_sec", "timeout_sec", "max_response_kb"}, required: []string{"operation", "url"}},
+		"ws_open":      {fields: []string{"operation", "url", "headers", "connection_profile", "profile_kind", "ssh_profile", "ttl_sec", "timeout_sec", "max_response_kb"}, required: []string{"operation", "url"}},
+		"webhook_open": {fields: []string{"operation", "connection_profile", "ttl_sec"}, required: []string{"operation", "connection_profile"}},
+		"read":         {fields: []string{"operation", "stream_id", "timeout_sec"}, required: []string{"operation", "stream_id"}},
+		"send":         {fields: []string{"operation", "stream_id", "body", "timeout_sec"}, required: []string{"operation", "stream_id", "body"}},
+		"close":        {fields: []string{"operation", "stream_id"}, required: []string{"operation", "stream_id"}},
+		"list":         {fields: []string{"operation"}, required: []string{"operation"}},
+		"openapi":      {fields: []string{"operation", "url", "filter", "headers", "connection_profile", "profile_kind", "ssh_profile", "max_response_kb"}, required: []string{"operation", "url"}},
 	},
 	"ssh_key": {
 		"convert": {

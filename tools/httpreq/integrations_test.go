@@ -136,7 +136,11 @@ func TestWebDAVVaultRequest(t *testing.T) {
 	}
 	req, _ := http.NewRequest("PROPFIND", "https://example.invalid:8443/docs", nil)
 	args := HTTPReqInput{ProfileKind: "webdav", ConnectionProfile: "reports"}
-	redact, _, err := authorizeProfile(t.Context(), req, args, &http.Client{})
+	c, err := vault.Resolve(t.Context(), vault.WebDAV, "reports")
+	if err != nil {
+		t.Fatal(err)
+	}
+	redact, _, err := authorizeProfile(t.Context(), req, args, &http.Client{}, c)
 	if err != nil {
 		t.Fatal(err)
 	}
