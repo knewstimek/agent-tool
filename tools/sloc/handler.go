@@ -16,7 +16,7 @@ import (
 type SlocInput struct {
 	Path           string      `json:"path,omitempty" jsonschema:"File or directory to count,required"`
 	FilePath       string      `json:"file_path,omitempty" jsonschema:"Alias for path"`
-	Glob           string      `json:"glob,omitempty" jsonschema:"Glob pattern to filter files when path is a directory (e.g. *.go, *.py). Default: all recognized source files"`
+	Glob           string      `json:"glob,omitempty" jsonschema:"File filter when path is a directory, e.g. *.go, *.{ts,tsx} or src/**/*.go. Default: all recognized source files"`
 	MaxDepth       interface{} `json:"max_depth,omitempty" jsonschema:"Maximum directory depth to traverse (0 = unlimited). Default: 0"`
 	ShowFiles      *bool       `json:"show_files,omitempty" jsonschema:"Show per-file breakdown. Default: true for <=50 files, false otherwise"`
 	SkipBlank      interface{} `json:"skip_blank,omitempty" jsonschema:"Exclude blank lines from count (default false)"`
@@ -168,7 +168,11 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input SlocInput) (*mc
 	var files []fileStat
 
 	if info.IsDir() {
-		files, err = walkDir(cleaned, input.Glob, maxDepth, skipBlank)
+		fileGlob, globErr := common.ParseFileGlob(input.Glob)
+		if globErr != nil {
+			return errorResult(globErr.Error())
+		}
+		files, err = walkDir(cleaned, fileGlob, maxDepth, skipBlank)
 		if err != nil {
 			return errorResult(fmt.Sprintf("walk error: %v", err))
 		}
@@ -297,7 +301,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input SlocInput) (*mc
 	}, SlocOutput{Result: result, Truncated: truncated}, nil
 }
 
-func walkDir(root, globPattern string, maxDepth int, skipBlank bool) ([]fileStat, error) {
+func walkDir(root string, fileGlob common.FileGlob, maxDepth int, skipBlank bool) ([]fileStat, error) {
 	var files []fileStat
 	rootDepth := strings.Count(filepath.ToSlash(root), "/")
 
@@ -320,12 +324,8 @@ func walkDir(root, globPattern string, maxDepth int, skipBlank bool) ([]fileStat
 			return nil
 		}
 
-		// Check glob pattern if provided
-		if globPattern != "" {
-			matched, err := filepath.Match(globPattern, d.Name())
-			if err != nil || !matched {
-				return nil
-			}
+		if !fileGlob.Match(root, path) {
+			return nil
 		}
 
 		lang := detectLang(path)

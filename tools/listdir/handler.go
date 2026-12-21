@@ -163,14 +163,22 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input ListDirInput) (
 		return errorResult("cursor cannot be used with counts_only; counts_only scans all matching entries")
 	}
 
-	patterns := append([]string(nil), input.Include...)
+	requested := append([]string(nil), input.Include...)
 	if input.NamePattern != "" {
-		patterns = append(patterns, input.NamePattern)
+		requested = append(requested, input.NamePattern)
 	}
-	for _, pattern := range patterns {
+	var patterns []string
+	for _, pattern := range requested {
 		if pattern == "" {
 			return errorResult("include patterns must not be empty")
 		}
+		expanded, expandErr := common.ExpandBraces(pattern)
+		if expandErr != nil {
+			return errorResult(expandErr.Error())
+		}
+		patterns = append(patterns, expanded...)
+	}
+	for _, pattern := range patterns {
 		if _, matchErr := filepath.Match(pattern, "probe"); matchErr != nil {
 			return errorResult(fmt.Sprintf("invalid name glob %q: %v", pattern, matchErr))
 		}

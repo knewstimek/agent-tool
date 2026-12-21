@@ -39,7 +39,7 @@ type GrepInput struct {
 	Pattern        string `json:"pattern" jsonschema:"Regular expression"`
 	Path           string `json:"path,omitempty" jsonschema:"File or directory; defaults to workspace/MCP root/CWD"`
 	FilePath       string `json:"file_path,omitempty" jsonschema:"Alias for path"`
-	Glob           string `json:"glob,omitempty" jsonschema:"Directory file filter, e.g. *.go"`
+	Glob           string `json:"glob,omitempty" jsonschema:"Directory file filter, e.g. *.go, *.{ts,tsx} or src/**/*.go"`
 	IgnoreCase     bool   `json:"ignore_case,omitempty" jsonschema:"Ignore case"`
 	Recursive      *bool  `json:"recursive,omitempty" jsonschema:"Recurse; default true"`
 	MaxResults     int    `json:"max_results,omitempty" jsonschema:"Matches per page; default 100, max 100000"`
@@ -228,8 +228,12 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input GrepInput) (*mc
 	hasMore := false
 
 	if fi.IsDir() {
+		fileGlob, globErr := common.ParseFileGlob(input.Glob)
+		if globErr != nil {
+			return errorResult(globErr.Error())
+		}
 		var dirResult searchDirResult
-		dirResult, err = searchDir(input.Path, input.Glob, re, searchLimit, opts, recursive)
+		dirResult, err = searchDir(input.Path, fileGlob, re, searchLimit, opts, recursive)
 		matches = dirResult.matches
 		matchCount = dirResult.matchCount
 		hasLowConfidence = dirResult.lowConfidenceCount > 0
@@ -588,7 +592,7 @@ type searchDirResult struct {
 	hasMore            bool
 }
 
-func searchDir(dir, globPattern string, re *regexp.Regexp, maxResults int, opts searchOpts, recursive bool) (searchDirResult, error) {
+func searchDir(dir string, fileGlob common.FileGlob, re *regexp.Regexp, maxResults int, opts searchOpts, recursive bool) (searchDirResult, error) {
 	result := searchDirResult{}
 	ignoreRules := common.LoadRootIgnoreRules(dir)
 
@@ -631,12 +635,8 @@ func searchDir(dir, globPattern string, re *regexp.Regexp, maxResults int, opts 
 			}
 		}
 
-		// glob filter
-		if globPattern != "" {
-			matched, _ := filepath.Match(globPattern, info.Name())
-			if !matched {
-				return nil
-			}
+		if !fileGlob.Match(dir, path) {
+			return nil
 		}
 
 		// Skip binary files. Extension alone is not enough -- a SQLite index

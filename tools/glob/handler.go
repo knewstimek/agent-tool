@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -18,7 +20,7 @@ import (
 )
 
 type GlobInput struct {
-	Pattern        string `json:"pattern" jsonschema:"File glob, e.g. **/*.go"`
+	Pattern        string `json:"pattern" jsonschema:"File glob, e.g. **/*.go, src/**/*.{ts,tsx} or **/test/*.py"`
 	Path           string `json:"path,omitempty" jsonschema:"Search root (default workspace, MCP root or cwd)"`
 	RelativePaths  *bool  `json:"relative_paths,omitempty" jsonschema:"Relative to search root (default true)"`
 	Limit          int    `json:"limit,omitempty" jsonschema:"Paths per page (default 200, max 5000)"`
@@ -92,6 +94,9 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input GlobInput) (*mc
 		offset = cursor.Offset
 	}
 
+	if filepath.IsAbs(input.Pattern) {
+		return errorResult("pattern must be relative; pass the directory as path")
+	}
 	matches, skipped, err := findMatches(searchDir, input.Pattern, input.IncludeHidden, input.IncludeIgnored)
 	if err != nil {
 		return errorResult(fmt.Sprintf("glob error: %v", err))
@@ -177,61 +182,101 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input GlobInput) (*mc
 // findMatches returns recursive glob matches and a count of paths skipped by
 // the default hidden/generated/ignore-file policy or traversal errors.
 func findMatches(baseDir, pattern string, includeHidden, includeIgnored bool) ([]string, int, error) {
+	alternatives, err := common.ExpandBraces(filepath.ToSlash(pattern))
+	if err != nil {
+		return nil, 0, err
+	}
 	var matches []string
 	skipped := 0
 	ignoreRules := common.LoadRootIgnoreRules(baseDir)
-	if strings.Contains(pattern, "**") {
-		parts := strings.SplitN(pattern, "**", 2)
-		prefix := parts[0]
-		suffix := strings.TrimLeft(parts[1], "/\\")
-		startDir := filepath.Join(baseDir, filepath.FromSlash(prefix))
-		if _, err := os.Stat(startDir); err != nil {
-			startDir = baseDir
+	// Alternatives below the same directory share one walk.
+	recursive := map[string][][]string{}
+	for _, p := range alternatives {
+		if _, err := path.Match(p, ""); err != nil {
+			return nil, 0, fmt.Errorf("invalid pattern %q: %w", pattern, err)
 		}
-		err := filepath.Walk(startDir, func(path string, info os.FileInfo, err error) error {
-			if err != nil {
+		segments := strings.Split(path.Clean(p), "/")
+		if slices.Contains(segments, "**") {
+			fixed := slices.IndexFunc(segments, func(s string) bool { return strings.ContainsAny(s, "*?[") })
+			startDir := filepath.Join(baseDir, filepath.Join(segments[:fixed]...))
+			recursive[startDir] = append(recursive[startDir], segments[fixed:])
+			continue
+		}
+		found, n, err := matchLevels(baseDir, p, ignoreRules, includeHidden, includeIgnored)
+		if err != nil {
+			return nil, 0, err
+		}
+		matches, skipped = append(matches, found...), skipped+n
+	}
+	for startDir, patterns := range recursive {
+		if _, err := os.Stat(startDir); err != nil {
+			continue
+		}
+		found, n, err := walkMatches(baseDir, startDir, patterns, ignoreRules, includeHidden, includeIgnored)
+		if err != nil {
+			return nil, 0, err
+		}
+		matches, skipped = append(matches, found...), skipped+n
+	}
+	if len(alternatives) > 1 {
+		slices.Sort(matches)
+		matches = slices.Compact(matches)
+	}
+	return matches, skipped, nil
+}
+
+func walkMatches(baseDir, startDir string, patterns [][]string, ignoreRules *common.RootIgnoreRules, includeHidden, includeIgnored bool) ([]string, int, error) {
+	var matches []string
+	skipped := 0
+	err := filepath.Walk(startDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			skipped++
+			return nil
+		}
+		if info.IsDir() {
+			if path != startDir {
+				if !includeHidden && strings.HasPrefix(info.Name(), ".") {
+					skipped++
+					return filepath.SkipDir
+				}
+				if !includeIgnored && common.IsDefaultIgnoredDir(info.Name()) {
+					skipped++
+					return filepath.SkipDir
+				}
+			}
+			if path != baseDir && !includeIgnored {
+				rel, _ := filepath.Rel(baseDir, path)
+				if ignoreRules.Match(filepath.ToSlash(rel), true) {
+					skipped++
+					return filepath.SkipDir
+				}
+			}
+			return nil
+		}
+		if !includeIgnored {
+			rel, _ := filepath.Rel(baseDir, path)
+			if ignoreRules.Match(filepath.ToSlash(rel), false) {
 				skipped++
 				return nil
 			}
-			if info.IsDir() {
-				if path != startDir {
-					if !includeHidden && strings.HasPrefix(info.Name(), ".") {
-						skipped++
-						return filepath.SkipDir
-					}
-					if !includeIgnored && common.IsDefaultIgnoredDir(info.Name()) {
-						skipped++
-						return filepath.SkipDir
-					}
-				}
-				if path != baseDir && !includeIgnored {
-					rel, _ := filepath.Rel(baseDir, path)
-					if ignoreRules.Match(filepath.ToSlash(rel), true) {
-						skipped++
-						return filepath.SkipDir
-					}
-				}
-				return nil
-			}
-			if !includeIgnored {
-				rel, _ := filepath.Rel(baseDir, path)
-				if ignoreRules.Match(filepath.ToSlash(rel), false) {
-					skipped++
-					return nil
-				}
-			}
-			if suffix == "" {
+		}
+		rel, _ := filepath.Rel(startDir, path)
+		names := strings.Split(filepath.ToSlash(rel), "/")
+		for _, pattern := range patterns {
+			if common.MatchGlobSegments(pattern, names) {
 				matches = append(matches, path)
-				return nil
+				break
 			}
-			matched, _ := filepath.Match(suffix, info.Name())
-			if matched {
-				matches = append(matches, path)
-			}
-			return nil
-		})
-		return matches, skipped, err
-	}
+		}
+		return nil
+	})
+	return matches, skipped, err
+}
+
+// matchLevels handles patterns without **, which name an exact depth.
+func matchLevels(baseDir, pattern string, ignoreRules *common.RootIgnoreRules, includeHidden, includeIgnored bool) ([]string, int, error) {
+	var matches []string
+	skipped := 0
 	rawMatches, err := filepath.Glob(filepath.Join(baseDir, filepath.FromSlash(pattern)))
 	if err != nil {
 		return nil, skipped, err

@@ -27,7 +27,7 @@ type RegexReplaceInput struct {
 	Replacement string      `json:"replacement" jsonschema:"Supports $1, $2 and ${name}"`
 	Path        string      `json:"path,omitempty" jsonschema:"Absolute or workspace-relative file or directory to process"`
 	FilePath    string      `json:"file_path,omitempty" jsonschema:"Alias for path"`
-	Glob        string      `json:"glob,omitempty" jsonschema:"Glob pattern to filter files when path is a directory (e.g. *.go). Only used when path is a directory"`
+	Glob        string      `json:"glob,omitempty" jsonschema:"File filter when path is a directory, e.g. *.go, *.{ts,tsx} or src/**/*.go"`
 	IgnoreCase  interface{} `json:"ignore_case,omitempty" jsonschema:"Case insensitive search (default false)"`
 	DryRun      interface{} `json:"dry_run,omitempty" jsonschema:"Preview only (default false)"`
 	MaxFiles    interface{} `json:"max_files,omitempty" jsonschema:"Maximum matching files to change or preview in directory mode; reaching it is reported. Default: 100"`
@@ -82,10 +82,9 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input RegexReplaceInp
 		}
 		return errorResult(fmt.Sprintf("cannot access path: %v", err))
 	}
-	if fi.IsDir() && input.Glob != "" {
-		if _, err := filepath.Match(input.Glob, "probe"); err != nil {
-			return errorResult(fmt.Sprintf("invalid glob pattern: %v", err))
-		}
+	fileGlob, err := common.ParseFileGlob(input.Glob)
+	if err != nil {
+		return errorResult(err.Error())
 	}
 
 	var results []fileResult
@@ -94,7 +93,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input RegexReplaceInp
 	stats := &scanStats{}
 
 	if fi.IsDir() {
-		results, err = processDir(input.Path, input.Glob, re, input.Replacement, dryRun, maxFiles, stats, input.Encoding)
+		results, err = processDir(input.Path, fileGlob, re, input.Replacement, dryRun, maxFiles, stats, input.Encoding)
 	} else {
 		result, singleErr := processFile(input.Path, re, input.Replacement, dryRun, stats, input.Encoding)
 		if singleErr != nil {
@@ -392,7 +391,7 @@ func replacementPreview(before, after string) string {
 }
 
 // processDir walks a directory and applies regex replacement to matching files.
-func processDir(dir, globPattern string, re *regexp.Regexp, replacement string, dryRun bool, maxFiles int, stats *scanStats, encoding string) ([]fileResult, error) {
+func processDir(dir string, fileGlob common.FileGlob, re *regexp.Regexp, replacement string, dryRun bool, maxFiles int, stats *scanStats, encoding string) ([]fileResult, error) {
 	var results []fileResult
 	filesProcessed := 0
 
@@ -420,12 +419,8 @@ func processDir(dir, globPattern string, re *regexp.Regexp, replacement string, 
 			return nil
 		}
 
-		// Glob filter
-		if globPattern != "" {
-			matched, _ := filepath.Match(globPattern, d.Name())
-			if !matched {
-				return nil
-			}
+		if !fileGlob.Match(dir, path) {
+			return nil
 		}
 
 		// Skip binary files. Content sniffing matters more here than in grep:

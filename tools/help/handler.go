@@ -306,13 +306,15 @@ before reaching the tool and the original characters cannot be recovered.
 
 ## grep
 Search text by regex. Use output_mode=files_with_matches for paths or count for counts.
+glob filters by file name (*.go, *.{ts,tsx}) or, with a slash, by path below the search root (src/**/*.go).
 Line numbers match read across LF, CRLF and CR. Use before/after for asymmetric context.
 Pass next_cursor as cursor for more results. Omit context lines when paging.
 Directory scans skip binaries, hidden directories, generated paths and .gitignore/.ignore matches.
 Use include_hidden or include_ignored to expand the search.
 
 ## glob
-Find files by glob pattern; ** matches recursively.
+Find files by glob pattern; ** spans any number of directories and {a,b} lists alternatives.
+Patterns are relative to path and case-sensitive after the first wildcard.
 Results are sorted and paged with limit/next_cursor; has_more and truncation are never silent. Root
 .gitignore/.ignore matches and generated/hidden paths are skipped by default.
 

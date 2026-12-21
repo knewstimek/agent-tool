@@ -344,14 +344,14 @@ func readEditorConfigProps(ecPath, filePath string) (map[string]string, bool) {
 		if m := reSectionHeader.FindStringSubmatch(line); m != nil {
 			inSection = true
 			pattern := m[1]
-			patterns := expandBraces(pattern)
+			patterns, _ := common.ExpandBraces(pattern)
 			inMatchingSection = false
 			for _, p := range patterns {
 				matched := false
 				if strings.Contains(p, "/") {
 					rel, err := filepath.Rel(ecDir, filePath)
 					if err == nil {
-						matched = matchEditorConfigPath(strings.TrimPrefix(p, "/"), filepath.ToSlash(rel))
+						matched = common.MatchGlobSegments(strings.Split(strings.TrimPrefix(p, "/"), "/"), strings.Split(filepath.ToSlash(rel), "/"))
 					}
 				} else {
 					matched, _ = path.Match(p, filename)
@@ -402,59 +402,6 @@ func editorConfigResult(props map[string]string) *EditorConfigResult {
 		Indent:  indent,
 		Charset: charset,
 	}
-}
-
-// Match path segments with ** spanning zero or more directories. path.Match
-// keeps ordinary wildcard semantics independent of the host OS separator.
-func matchEditorConfigPath(pattern, name string) bool {
-	parts, names := strings.Split(pattern, "/"), strings.Split(name, "/")
-	type state struct{ p, n int }
-	cache := map[state]bool{}
-	known := map[state]bool{}
-	var match func(int, int) bool
-	match = func(p, n int) bool {
-		key := state{p, n}
-		if known[key] {
-			return cache[key]
-		}
-		result := false
-		switch {
-		case p == len(parts):
-			result = n == len(names)
-		case parts[p] == "**":
-			result = match(p+1, n) || (n < len(names) && match(p, n+1))
-		case n < len(names):
-			ok, _ := path.Match(parts[p], names[n])
-			result = ok && match(p+1, n+1)
-		}
-		known[key] = true
-		cache[key] = result
-		return result
-	}
-	return match(0, 0)
-}
-
-func expandBraces(pattern string) []string {
-	start := strings.Index(pattern, "{")
-	if start < 0 {
-		return []string{pattern}
-	}
-	end := strings.Index(pattern[start:], "}")
-	if end < 0 {
-		return []string{pattern}
-	}
-	end += start // convert from pattern[start:] relative to absolute index
-
-	prefix := pattern[:start]
-	suffix := pattern[end+1:]
-	options := strings.Split(pattern[start+1:end], ",")
-
-	var result []string
-	for _, opt := range options {
-		expanded := expandBraces(prefix + strings.TrimSpace(opt) + suffix)
-		result = append(result, expanded...)
-	}
-	return result
 }
 
 // parseInt parses only the leading consecutive digits of a string.
