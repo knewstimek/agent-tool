@@ -441,12 +441,17 @@ For an alternate absolute path set AGENT_TOOL_VAULT_FILE for both AgentTool and 
 Keep aliases, descriptions, and tags free of credentials. Old connections.json files and imported key files still exist on disk.
 
 ## ssh_key
-Convert a local SSH private-key file between PPK, PEM, PKCS#8 and OpenSSH.
-The input format is auto-detected. Output formats: ppk (PuTTY PPK v3), pem (traditional key-specific PEM),
+Generate a local SSH private key or convert one between PPK, PEM, PKCS#8 and OpenSSH.
+  ssh_key(operation="generate", output_path="/keys/server", comment="deploy")
+  ssh_key(operation="convert", input_path="server.pem", output_path="server.ppk", output_format="ppk")
+Both return public_key, the line to append to ~/.ssh/authorized_keys on the server. Confirm a login with the
+new key before removing the old one. generate makes ed25519 (key_type=rsa for servers without it), writes openssh
+by default and never replaces an existing file, even with overwrite=true.
+convert auto-detects the input format. Output formats: ppk (PuTTY PPK v3), pem (traditional key-specific PEM),
 openssh (modern OpenSSH), or pkcs8. RSA, ECDSA and Ed25519 keys are supported; the key type
-stays the same. Replace a DSA key with a new one: ssh-keygen -t ed25519. output_passphrase is supported for ppk and openssh;
-legacy encrypted PEM is intentionally not generated. The tool never returns key
-material, writes new files with mode 0600, and refuses replacement unless overwrite=true.
+stays the same, so replace a DSA key with a generated one. output_passphrase is supported for ppk and openssh;
+encrypted pem and pkcs8 output is not available. The private key is never returned.
+New files have mode 0600; convert replaces a file only with overwrite=true.
 
 ## sftp
 Transfer files over SSH. Reuse connection_id and remote_root from ssh in this session.

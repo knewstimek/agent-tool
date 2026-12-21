@@ -69,7 +69,7 @@ Local relative paths resolve against an explicit workspace, then the MCP client 
 | **ProcExec** | Execute commands as new processes without blocking the agent: runs still going after `yield_after_sec` return a `job_id` (wait/status/tail/cancel/list, process-tree kill), background jobs keep capturing output, suspended start, lifetime timeout/env vars, and safe repeated-diagnostic compaction with expiring raw-output retrieval | ✅ |
 | **ProfileSearch** | Find connection profiles by name, alias, description or tag without returning credentials. | ✅ |
 | **SSH** | SSH execution with 32K head+tail capture, original byte counts, proper non-zero-exit errors, and background jobs (`start/wait/status/tail/cancel`, also visible via `toolbox operation=job`), UTF-8 `powershell_script` output on non-English Windows. Auth-aware pooling, host-key verification, ProxyJump, IPv6. Manage local, reverse and destination-limited SOCKS5 tunnels. | ✅ |
-| **SSHKey** | Convert local private keys between PuTTY PPK v3, traditional PEM, modern OpenSSH, and PKCS#8. Auto-detects input, supports encrypted PPK/OpenSSH output, writes mode 0600, and never returns key material | ✅ |
+| **SSHKey** | Generate Ed25519 or RSA keys and convert local private keys between PuTTY PPK v3, traditional PEM, modern OpenSSH, and PKCS#8. Auto-detects input, supports encrypted PPK/OpenSSH output, writes mode 0600, returns the public key, and never returns the private key | ✅ |
 | **SFTP** | Transfer files and manage remote filesystems over SSH. Upload, download, ls, stat, mkdir, rm, chmod, rename. Reuses SSH session pool. Max 2 GB per transfer | ✅ |
 | **SMB** | List share directories and read or write UTF-8 files up to 32 KiB with an SMB profile. | ✅ |
 | **Bash** | Persistent shell sessions with working directory/environment retention, safe repeated-diagnostic compaction, and expiring raw-output retrieval. Session pooling (max 5, idle timeout 30 min). Unix: bash/sh, Windows: PowerShell/git-bash/cmd | ✅ |
@@ -541,10 +541,10 @@ so the tool leaves deletion to the remote launcher and reports `cleanup_warning`
 completion or cleanup could not be confirmed. This warning is separate from the
 script's exit code and captured output.
 
-### Local SSH private-key conversion
+### Local SSH private keys
 
 `ssh_key` converts a private-key file without sending its contents over the network or
-returning key material in the response. Input is auto-detected as PPK, PEM, PKCS#8, or
+returning the private key in the response. Input is auto-detected as PPK, PEM, PKCS#8, or
 OpenSSH. The output format is one of `ppk`, `pem`, `pkcs8`, or `openssh`.
 
 ```json
@@ -564,6 +564,15 @@ AES-256-CBC, and HMAC-SHA-256; protected OpenSSH output uses OpenSSH's modern
 encrypted format. Traditional PEM and PKCS#8 output are deliberately unencrypted;
 use `openssh` or `ppk` when output encryption is required. New files are mode 0600,
 and existing files are not replaced unless `overwrite=true`.
+
+`operation=generate` creates an Ed25519 key, or RSA 4096 with `key_type=rsa`, and returns
+the public key line for the server's `authorized_keys`. It never replaces an existing file.
+
+```json
+{"operation":"generate","output_path":"/keys/server","comment":"deploy"}
+```
+
+DSA keys are not supported. Conversion keeps the key type, so generate a new key instead.
 
 ### Runtime Configuration
 

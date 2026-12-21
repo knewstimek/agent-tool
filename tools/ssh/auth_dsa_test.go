@@ -21,7 +21,7 @@ func TestDSAKeyNamesReplacement(t *testing.T) {
 		"openssh": string(pem.EncodeToMemory(&pem.Block{Type: "OPENSSH PRIVATE KEY", Bytes: openssh})),
 		"ppk":     "PuTTY-User-Key-File-3: ssh-dss\r\nEncryption: aes256-cbc\r\n",
 	} {
-		if _, err := ParseRawPrivateKey([]byte(key), ""); err == nil || !strings.Contains(err.Error(), "ssh-keygen -t ed25519") {
+		if _, err := ParseRawPrivateKey([]byte(key), ""); err == nil || !strings.Contains(err.Error(), "operation=generate") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

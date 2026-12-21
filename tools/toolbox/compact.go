@@ -129,6 +129,10 @@ var compactOperationShapes = map[string]map[string]operationShape{
 			fields:   []string{"operation", "input_path", "output_path", "output_format", "input_passphrase", "output_passphrase", "comment", "overwrite"},
 			required: []string{"input_path", "output_path", "output_format"},
 		},
+		"generate": {
+			fields:   []string{"operation", "output_path", "key_type", "output_format", "output_passphrase", "comment"},
+			required: []string{"operation", "output_path"},
+		},
 	},
 	"sftp": {
 		"upload": {

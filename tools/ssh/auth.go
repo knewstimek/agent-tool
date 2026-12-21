@@ -111,7 +111,7 @@ func ParseRawPrivateKey(keyBytes []byte, passphrase string) (any, error) {
 	}
 
 	if isDSAKey(keyBytes) {
-		return nil, errors.New("DSA (ssh-dss) keys are no longer supported; create an Ed25519 key with ssh-keygen -t ed25519 and add its public key to the server")
+		return nil, errors.New("DSA (ssh-dss) keys are no longer supported; create an Ed25519 key with ssh_key operation=generate and add its public_key to the server")
 	}
 
 	// ssh.ParseRawPrivateKey supports PEM-armored OpenSSH keys, including Ed25519.

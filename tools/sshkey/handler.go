@@ -2,6 +2,9 @@ package sshkey
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/rsa"
 	"encoding/pem"
 	"fmt"
 	"os"
@@ -27,14 +30,15 @@ const (
 )
 
 type Input struct {
-	Operation        string      `json:"operation,omitempty" jsonschema:"Operation: convert (default)"`
+	Operation        string      `json:"operation,omitempty" jsonschema:"Operation: convert (default) or generate"`
+	KeyType          string      `json:"key_type,omitempty" jsonschema:"generate: ed25519 (default) or rsa (4096 bits, for servers without Ed25519)"`
 	InputPath        string      `json:"input_path,omitempty" jsonschema:"Private key file to convert"`
-	OutputPath       string      `json:"output_path,omitempty" jsonschema:"Destination private key file"`
-	OutputFormat     string      `json:"output_format,omitempty" jsonschema:"Output format: ppk, pem, openssh, pkcs8"`
+	OutputPath       string      `json:"output_path,omitempty" jsonschema:"Destination private key file. generate never replaces an existing file"`
+	OutputFormat     string      `json:"output_format,omitempty" jsonschema:"Output format: ppk, pem, openssh, pkcs8. generate defaults to openssh"`
 	InputPassphrase  string      `json:"input_passphrase,omitempty" jsonschema:"Passphrase for an encrypted input key"`
 	OutputPassphrase string      `json:"output_passphrase,omitempty" jsonschema:"Passphrase for ppk or openssh output. Empty writes an unencrypted key"`
 	Comment          string      `json:"comment,omitempty" jsonschema:"Key comment. PPK comments cannot contain line breaks"`
-	Overwrite        interface{} `json:"overwrite,omitempty" jsonschema:"Overwrite an existing output file (default false)"`
+	Overwrite        interface{} `json:"overwrite,omitempty" jsonschema:"convert: replace an existing output file (default false)"`
 }
 
 type Output struct {
@@ -43,6 +47,7 @@ type Output struct {
 	OutputFormat string `json:"output_format,omitempty"`
 	Algorithm    string `json:"algorithm,omitempty"`
 	Fingerprint  string `json:"fingerprint,omitempty"`
+	PublicKey    string `json:"public_key,omitempty"`
 	OutputPath   string `json:"output_path,omitempty"`
 	Encrypted    bool   `json:"encrypted"`
 }
@@ -52,11 +57,14 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input Input) (*mcp.Ca
 	if operation == "" {
 		operation = "convert"
 	}
+	if operation == "generate" {
+		return generate(ctx, req, input)
+	}
 	if operation != "convert" {
-		return errorResult(fmt.Sprintf("unsupported operation %q (supported: convert)", operation))
+		return errorResult(fmt.Sprintf("unsupported operation %q (supported: convert, generate)", operation))
 	}
 	if strings.TrimSpace(input.InputPath) == "" {
-		return errorResult("input_path is required")
+		return errorResult("input_path is required; use operation=generate to create a new key")
 	}
 	if strings.TrimSpace(input.OutputPath) == "" {
 		return errorResult("output_path is required")
@@ -97,25 +105,67 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input Input) (*mcp.Ca
 	if comment == "" {
 		comment = sourceComment
 	}
-	encoded, err := marshalPrivateKey(cryptoKey, format, input.OutputPassphrase, comment)
+	return saveKey(cryptoKey, outputPath, comment, input.OutputPassphrase, common.FlexBool(input.Overwrite),
+		fmt.Sprintf("Converted SSH private key: %s -> %s", inputFormat, format), Output{InputFormat: inputFormat, OutputFormat: format})
+}
+
+func generate(ctx context.Context, req *mcp.CallToolRequest, input Input) (*mcp.CallToolResult, Output, error) {
+	if strings.TrimSpace(input.InputPath) != "" {
+		return errorResult("generate creates a new key and takes no input_path; use operation=convert to change the format of an existing key")
+	}
+	if strings.TrimSpace(input.OutputPath) == "" {
+		return errorResult("output_path is required")
+	}
+	format := strings.ToLower(strings.TrimSpace(input.OutputFormat))
+	if format == "" {
+		format = "openssh"
+	}
+	outputPath, err := common.ResolveRequestPath(ctx, req, input.OutputPath)
+	if err != nil {
+		return errorResult(fmt.Sprintf("cannot resolve output_path: %v", err))
+	}
+	// A replaced private key cannot be recovered, so overwrite does not apply.
+	if _, err := os.Lstat(outputPath); err == nil {
+		return errorResult(fmt.Sprintf("output file already exists: %s; generate never replaces a file, choose another output_path", outputPath))
+	}
+
+	var key any
+	switch keyType := strings.ToLower(strings.TrimSpace(input.KeyType)); keyType {
+	case "", "ed25519":
+		_, key, err = ed25519.GenerateKey(rand.Reader)
+	case "rsa":
+		key, err = rsa.GenerateKey(rand.Reader, 4096)
+	default:
+		return errorResult(fmt.Sprintf("unsupported key_type %q (supported: ed25519, rsa)", keyType))
+	}
+	if err != nil {
+		return errorResult(fmt.Sprintf("failed to generate key: %v", err))
+	}
+	return saveKey(key, outputPath, input.Comment, input.OutputPassphrase, false,
+		"Generated SSH private key: "+format, Output{OutputFormat: format})
+}
+
+func saveKey(key any, path, comment, passphrase string, overwrite bool, title string, out Output) (*mcp.CallToolResult, Output, error) {
+	signer, err := gossh.NewSignerFromKey(key)
+	if err != nil {
+		return errorResult(fmt.Sprintf("failed to inspect key: %v", err))
+	}
+	encoded, err := marshalPrivateKey(key, out.OutputFormat, passphrase, comment)
 	if err != nil {
 		return errorResult(err.Error())
 	}
-	if err := writePrivateKeyFile(outputPath, encoded, common.FlexBool(input.Overwrite)); err != nil {
+	defer clear(encoded)
+	if err := writePrivateKeyFile(path, encoded, overwrite); err != nil {
 		return errorResult(fmt.Sprintf("failed to write output key: %v", err))
 	}
-
-	signer, err := gossh.NewSignerFromKey(cryptoKey)
-	if err != nil {
-		return errorResult(fmt.Sprintf("failed to inspect converted key: %v", err))
-	}
-	algorithm := signer.PublicKey().Type()
-	fingerprint := gossh.FingerprintSHA256(signer.PublicKey())
-	encrypted := input.OutputPassphrase != ""
-	msg := fmt.Sprintf("Converted SSH private key: %s -> %s\nalgorithm: %s\nfingerprint: %s\noutput_path: %s\nencrypted: %t\npermissions: 0600",
-		inputFormat, format, algorithm, fingerprint, outputPath, encrypted)
-	out := Output{Result: msg, InputFormat: inputFormat, OutputFormat: format, Algorithm: algorithm, Fingerprint: fingerprint, OutputPath: outputPath, Encrypted: encrypted}
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: msg}}}, out, nil
+	public := signer.PublicKey()
+	out.Algorithm, out.Fingerprint = public.Type(), gossh.FingerprintSHA256(public)
+	out.OutputPath, out.Encrypted = path, passphrase != ""
+	// A line break in the comment would add a second authorized_keys entry.
+	out.PublicKey = strings.Join(append(strings.Fields(string(gossh.MarshalAuthorizedKey(public))), strings.Fields(comment)...), " ")
+	out.Result = fmt.Sprintf("%s\nalgorithm: %s\nfingerprint: %s\npublic_key: %s\noutput_path: %s\nencrypted: %t\npermissions: 0600",
+		title, out.Algorithm, out.Fingerprint, out.PublicKey, path, out.Encrypted)
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: out.Result}}}, out, nil
 }
 
 func validatePPKCost(raw []byte) error {
@@ -282,8 +332,8 @@ func replaceFileWindowsSafe(source, destination string) error {
 
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
-		Name: "ssh_key",
-		Description: `Convert local private key files. Auto-detects PEM, PKCS#8, OpenSSH or PPK. Writes mode 0600 without printing key material. Encrypted output requires PPK or OpenSSH.`,
+		Name:        "ssh_key",
+		Description: `Generate or convert local SSH private key files (OpenSSH, PPK, PEM, PKCS#8). Returns the public key, never the private key.`,
 	}, Handle)
 }
 

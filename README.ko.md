@@ -68,7 +68,7 @@ SSH 명령·터널, HTTP 요청·스트림, MySQL 쿼리, 파일 복사, Windows
 | **ProcExec** | 에이전트를 붙잡지 않는 프로세스 실행. `yield_after_sec` 안에 안 끝나면 `job_id` 반환(wait/status/tail/cancel/list, 프로세스 트리 종료), 출력을 계속 수집하는 백그라운드 job, 일시정지 상태 시작, 수명 타임아웃·환경변수, 안전한 반복 진단 압축과 만료형 raw 출력 조회 | ✅ |
 | **ProfileSearch** | 이름·별칭·설명·태그로 연결 프로필을 검색합니다. 인증 정보는 반환하지 않습니다. | ✅ |
 | **SSH** | 기본 32K head+tail 캡처, 원본 바이트 수, 비정상 종료 오류 의미론, 백그라운드 작업(start/wait/status/tail/cancel, `toolbox operation=job`에서도 조회), 비영어 Windows에서도 UTF-8 `powershell_script` 출력. 인증 인식 풀링, 호스트 키 검증, ProxyJump, IPv6. 로컬·리버스 터널과 목적지를 제한한 SOCKS5 터널을 관리합니다. | ✅ |
-| **SSHKey** | 로컬 개인키를 PuTTY PPK v3, 전통 PEM, 최신 OpenSSH, PKCS#8 사이에서 변환. 입력 자동 감지, 암호화 PPK/OpenSSH 출력, 0600 저장을 지원하며 키 본문은 반환하지 않음 | ✅ |
+| **SSHKey** | Ed25519/RSA 키를 새로 만들고, 로컬 개인키를 PuTTY PPK v3, 전통 PEM, 최신 OpenSSH, PKCS#8 사이에서 변환. 입력 자동 감지, 암호화 PPK/OpenSSH 출력, 0600 저장을 지원하며 공개키만 반환하고 개인키는 반환하지 않음 | ✅ |
 | **SFTP** | SSH 경유 파일 전송 및 원격 파일시스템 관리. 업로드, 다운로드, ls, stat, mkdir, rm, chmod, rename. 비동기 전송(upload_async/download_async + status/cancel). SSH 세션 풀 재사용. 최대 2GB | ✅ |
 | **SMB** | SMB 프로필로 공유 폴더 목록을 조회하고 32 KiB 이하의 UTF-8 파일을 읽고 씁니다. | ✅ |
 | **Bash** | 영속 셸 세션 — 작업 디렉토리·환경변수 상태 유지, 안전한 반복 진단 압축과 만료형 raw 출력 조회. 세션 풀링 (최대 5개, 유휴 타임아웃 30분). Unix: bash/sh, Windows: PowerShell/git-bash/cmd | ✅ |
@@ -507,7 +507,7 @@ read 진단, multiread 헤더, edit·copy 결과의 로컬 경로는 작업공�
 {"operation":"ls","connection_id":"<returned-id>","remote_path":"logs"}
 ```
 
-### 로컬 SSH 개인키 변환
+### 로컬 SSH 개인키
 
 `ssh_key`는 개인키 내용을 네트워크로 보내거나 응답에 노출하지 않고 로컬 파일을
 변환합니다. 입력은 PPK, PEM, PKCS#8, OpenSSH 중 하나로 자동 감지하며 출력 형식은
@@ -530,6 +530,15 @@ AES-256-CBC, HMAC-SHA-256을 사용하고, OpenSSH 출력은 최신 암호화 �
 전통 PEM과 PKCS#8 출력은 의도적으로 암호화하지 않으므로 출력 암호화가 필요하면
 `openssh` 또는 `ppk`를 사용하세요. 새 파일은 0600 권한으로 저장하며
 `overwrite=true`가 없으면 기존 파일을 바꾸지 않습니다.
+
+`operation=generate`는 Ed25519 키를 새로 만들고(`key_type=rsa`면 RSA 4096) 서버의
+`authorized_keys`에 넣을 공개키 한 줄을 반환합니다. 기존 파일은 절대 덮어쓰지 않습니다.
+
+```json
+{"operation":"generate","output_path":"/keys/server","comment":"deploy"}
+```
+
+DSA 키는 지원하지 않습니다. 변환은 키 종류를 바꾸지 않으므로 새 키를 만드세요.
 
 ### 런타임 설정
 
