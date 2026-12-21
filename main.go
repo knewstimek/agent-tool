@@ -41,6 +41,7 @@ import (
 	"agent-tool/tools/procexec"
 	"agent-tool/tools/prockill"
 	"agent-tool/tools/proclist"
+	"agent-tool/tools/protocol"
 	"agent-tool/tools/query"
 	"agent-tool/tools/read"
 	redistool "agent-tool/tools/redis"
@@ -270,6 +271,8 @@ func toolSpecs(server *mcp.Server) []toolbox.Spec {
 		{Name: "query", Group: "data", Register: func() { query.Register(server) }},
 		{Name: "sql", Group: "data", Register: func() { mysqltool.RegisterSQL(server) }},
 		{Name: "mysql", Group: "data", Register: func() { mysqltool.Register(server) }},
+		{Name: "smb", Group: "remote", Register: func() { protocol.RegisterSMB(server) }},
+		{Name: "broker", Group: "data", Register: func() { protocol.RegisterBroker(server) }},
 		{Name: "redis", Group: "data", Register: func() { redistool.Register(server) }},
 
 		{Name: "debug", Group: "analysis", Register: func() { debug.Register(server) }},

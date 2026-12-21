@@ -12,6 +12,12 @@ import (
 )
 
 type Credentials struct {
+	TokenURL     string `json:"token_url,omitempty"`
+	RefreshToken string `json:"refresh_token,omitempty"`
+	Brokers      string `json:"brokers,omitempty"`
+	Share        string `json:"share,omitempty"`
+	Domain       string `json:"domain,omitempty"`
+
 	Auth        string `json:"auth,omitempty"`
 	Header      string `json:"header,omitempty"`
 	Scope       string `json:"scope,omitempty"`
@@ -76,6 +82,9 @@ func Decode(kind string, payload []byte) (Credentials, error) {
 				return c, fmt.Errorf("invalid jump port")
 			}
 		}
+	case SMB, MQTT, AMQP, Kafka:
+		err := validateProtocol(kind, &c)
+		return c, err
 	case Redis, Postgres, MSSQL, Oracle:
 		if strings.TrimSpace(c.Host) == "" || c.Port < 0 || c.Port > 65535 {
 			return c, fmt.Errorf("invalid database host or port")
@@ -108,7 +117,8 @@ func Decode(kind string, payload []byte) (Credentials, error) {
 			return c, fmt.Errorf("AWS endpoint must be an HTTPS origin in amazonaws.com or amazonaws.com.cn")
 		}
 	default:
-		return c, validateHTTP(kind, &c)
+		err := validateHTTP(kind, &c)
+		return c, err
 	}
 	return c, nil
 }

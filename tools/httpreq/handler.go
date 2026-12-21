@@ -30,7 +30,7 @@ var allowedMethods = map[string]bool{
 
 type HTTPReqInput struct {
 	URL               string            `json:"url" jsonschema:"URL to send the request to,required"`
-	Method            string            `json:"method" jsonschema:"HTTP method: GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS,required"`
+	Method            string            `json:"method" jsonschema:"HTTP method. WebDAV profiles also support PROPFIND, MKCOL, COPY and MOVE.,required"`
 	Body              string            `json:"body,omitempty" jsonschema:"Request body (string). Typically JSON for API calls"`
 	Headers           map[string]string `json:"headers,omitempty" jsonschema:"Custom HTTP headers (e.g. Authorization, Accept)"`
 	ContentType       string            `json:"content_type,omitempty" jsonschema:"Content-Type header. Default: application/json"`
@@ -76,8 +76,8 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input HTTPReqInput) (
 	if input.Method == "" {
 		return errorResult("method is required")
 	}
-	if !allowedMethods[input.Method] {
-		return errorResult(fmt.Sprintf("unsupported method: %s (supported: GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS)", input.Method))
+	if !allowedMethods[input.Method] && !(profileRequest && input.ProfileKind == "webdav" && davMethod(input.Method)) {
+		return errorResult(fmt.Sprintf("unsupported method: %s (GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS; DAV methods require a webdav profile)", input.Method))
 	}
 
 	// DLP: scan outbound body for sensitive data before transmission.
@@ -161,7 +161,11 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input HTTPReqInput) (
 	maxReadBytes := maxRespBytes + 1
 	if profileRequest {
 		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-		redact, err = authorizeProfile(ctx, httpReq, input, client)
+		var logout func()
+		redact, logout, err = authorizeProfile(ctx, httpReq, input, client)
+		if logout != nil {
+			defer logout()
+		}
 		if err != nil {
 			return errorResult(err.Error())
 		}

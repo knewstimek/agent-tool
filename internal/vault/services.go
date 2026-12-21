@@ -34,7 +34,7 @@ const (
 func IsSQL(k string) bool { return k == Postgres || k == MSSQL || k == Oracle }
 func IsHTTP(k string) bool {
 	switch k {
-	case API, OCI, NCloud, Azure, GCP, GitHub, GitLab, S3, Docker, Kubernetes, AWS, Cloudflare:
+	case Telegram, VMware, Synology, Bitwarden, OAuth2, WebDAV, API, OCI, NCloud, Azure, GCP, GitHub, GitLab, S3, Docker, Kubernetes, AWS, Cloudflare:
 		return true
 	}
 	return false
@@ -82,6 +82,10 @@ func validateHTTP(kind string, c *Credentials) error {
 	}
 	if c.Endpoint == "" {
 		switch kind {
+		case Telegram:
+			c.Endpoint = "https://api.telegram.org"
+		case Bitwarden:
+			c.Endpoint = "https://api.bitwarden.com"
 		case GitHub:
 			c.Endpoint = "https://api.github.com"
 		case GitLab:
@@ -105,6 +109,8 @@ func validateHTTP(kind string, c *Credentials) error {
 		return nil
 	}
 	switch kind {
+	case Telegram, VMware, Synology, Bitwarden, OAuth2, WebDAV:
+		return validateService(kind, c)
 	case API:
 		switch c.Auth {
 		case "basic":
@@ -122,6 +128,10 @@ func validateHTTP(kind string, c *Credentials) error {
 			switch strings.ToLower(c.Header) {
 			case "host", "content-length", "transfer-encoding", "connection", "upgrade", "trailer", "te", "proxy-authorization", "proxy-connection", "expect":
 				return fmt.Errorf("reserved header")
+			}
+		case "path_token":
+			if strings.ContainsAny(c.Token, "/?#%\\") || c.Token == "." || c.Token == ".." {
+				return fmt.Errorf("expected a single token segment")
 			}
 		case "", "bearer":
 			c.Auth = "bearer"

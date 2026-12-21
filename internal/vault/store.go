@@ -216,7 +216,7 @@ func verifyKey(key cipher.AEAD, check []byte) bool {
 }
 
 func ValidKind(kind string) bool {
-	return kind == SSH || kind == MySQL || kind == Redis || IsSQL(kind) || IsHTTP(kind)
+	return kind == SSH || kind == MySQL || kind == Redis || IsProtocol(kind) || IsSQL(kind) || IsHTTP(kind)
 }
 
 func validName(name string) bool {

@@ -437,7 +437,7 @@ connection; creation fails when no owned entry is available for eviction.
 
 ### Encrypted connection profiles
 
-Find encrypted SSH/SFTP, MySQL, Redis, `sql` (PostgreSQL, SQL Server, Oracle) and `httpreq` (API, cloud, Git, container and S3) profiles with `profile_search`. See `agent_tool_help(topic="tools/credential_vault")` for setup and revisions.
+Find encrypted SSH/SFTP, MySQL, Redis, `sql` (PostgreSQL, SQL Server, Oracle), `smb`, `broker` (MQTT, AMQP, Kafka) and `httpreq` (API, cloud, Git, containers, S3, OAuth, Telegram, VMware, Synology, Bitwarden and WebDAV) profiles with `profile_search`. See `agent_tool_help(topic="tools/credential_vault")` for setup and revisions.
 
 ### Legacy local SSH/SFTP connection profiles
 
@@ -568,8 +568,8 @@ Agents can change settings at runtime via `set_config` without restarting:
 | `workspace` | Explicit local workspace root. Otherwise the first MCP client root is used, then cwd | _(MCP root/cwd)_ |
 | `allow_http_private` | Allow webfetch/download/httpreq to access private IPs | `false` |
 | `allow_mysql_private` | Allow mysql and sql to access private IPs | `true` |
-| `allow_redis_private` | Allow redis tool to access private IPs | `true` |
-| `allow_ssh_private` | Allow ssh/sftp tools to access private IPs | `true` |
+| `allow_redis_private` | Allow redis and broker to access private IPs | `true` |
+| `allow_ssh_private` | Allow ssh, sftp and smb to access private IPs | `true` |
 | `enable_doh` | Enable DNS over HTTPS globally (webfetch/download/httpreq/dnslookup) | `true` |
 | `enable_ech` | Enable Encrypted Client Hello globally (webfetch/download/httpreq) | `true` |
 

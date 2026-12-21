@@ -166,12 +166,13 @@ func changeProfile(ctx context.Context, path, operation string, p Profile, args 
 	}
 	var c Credentials
 	var importPath, keyPath, jumpKeyPath, certPath, caPath, accountPath string
-	var fromStdin, promptPassphrase, promptJumpPassphrase, alsoPassword, tls bool
+	var bwItem, fromStdin, promptPassphrase, promptJumpPassphrase, alsoPassword, tls bool
 	if operation == "put" {
 		flags.StringVar(&importPath, "input", "", "Import credential JSON from an existing file")
+		flags.BoolVar(&bwItem, "bw-item-stdin", false, "Read one Bitwarden login item from stdin")
 		flags.BoolVar(&fromStdin, "stdin", false, "Import credential JSON from standard input")
 		switch p.Kind {
-		case SSH, MySQL, Redis, Postgres, MSSQL, Oracle:
+		case SMB, MQTT, AMQP, Kafka, SSH, MySQL, Redis, Postgres, MSSQL, Oracle:
 			flags.StringVar(&c.Host, "host", "", "Server hostname or IP address")
 			flags.IntVar(&c.Port, "port", 0, "Server port")
 			flags.StringVar(&c.User, "user", "", "Server username")
@@ -194,11 +195,31 @@ func changeProfile(ctx context.Context, path, operation string, p Profile, args 
 			flags.StringVar(&c.Database, "database", "", "Default database name")
 			flags.BoolVar(&tls, "tls", true, "Use verified TLS")
 			c.TLS = &tls
-		case API, OCI, NCloud, GCP, Azure, S3, Docker, Kubernetes, GitLab, GitHub:
+		case SMB:
+			flags.StringVar(&c.Share, "share", "", "SMB share name")
+			flags.StringVar(&c.Domain, "domain", "", "Windows domain")
+		case MQTT, AMQP, Kafka:
+			flags.BoolVar(&tls, "tls", true, "Use verified TLS")
+			c.TLS = &tls
+			if p.Kind == Kafka {
+				flags.StringVar(&c.Brokers, "brokers", "", "Additional allowed broker host:port pairs separated by commas")
+			}
+			if p.Kind == AMQP {
+				flags.StringVar(&c.Database, "vhost", "/", "AMQP virtual host")
+			}
+		case Telegram, VMware, Synology, Bitwarden, OAuth2, WebDAV, API, OCI, NCloud, GCP, Azure, S3, Docker, Kubernetes, GitLab, GitHub:
 			flags.StringVar(&c.Endpoint, "endpoint", "", "Fixed HTTPS origin")
 			switch p.Kind {
+			case OAuth2, Bitwarden:
+				flags.StringVar(&c.TokenURL, "token-url", "", "HTTPS token issuer URL")
+				if p.Kind == OAuth2 {
+					flags.StringVar(&c.Scope, "scope", "", "Space-separated scopes")
+					flags.StringVar(&c.Auth, "grant", "client_credentials", "client_credentials or refresh_token")
+				}
+			case WebDAV:
+				flags.StringVar(&c.Auth, "auth", "basic", "basic or bearer")
 			case API:
-				flags.StringVar(&c.Auth, "auth", "bearer", "bearer, basic, api_key or custom_header")
+				flags.StringVar(&c.Auth, "auth", "bearer", "bearer, basic, api_key, path_token or custom_header")
 				flags.StringVar(&c.Header, "header", "", "API key or custom header name")
 			case OCI:
 				flags.StringVar(&keyPath, "key-file", "", "RSA signing key PEM")
@@ -226,6 +247,9 @@ func changeProfile(ctx context.Context, path, operation string, p Profile, args 
 	if flags.NArg() != 0 || *expected < 0 || (operation != "put" && *expected == 0) {
 		return fmt.Errorf("set --revision to the current revision for edits, replacements, and deletion")
 	}
+	if bwItem && (fromStdin || importPath != "") {
+		return fmt.Errorf("choose one credential source")
+	}
 	if fromStdin && importPath != "" {
 		return fmt.Errorf("choose either --input or --stdin")
 	}
@@ -248,6 +272,11 @@ func changeProfile(ctx context.Context, path, operation string, p Profile, args 
 	var payload []byte
 	if operation == "put" {
 		switch {
+		case bwItem:
+			err = readLogin(os.Stdin, p.Kind, &c)
+			if err == nil {
+				payload, err = json.Marshal(c)
+			}
 		case fromStdin:
 			payload, err = readBounded(os.Stdin)
 		case importPath != "":
@@ -338,7 +367,24 @@ func collectCredentials(kind string, c *Credentials, keyPath, jumpKeyPath string
 		} else {
 			prompt("Token or header value", &c.Token)
 		}
-	case GitHub, GitLab:
+	case OAuth2, Bitwarden:
+		prompt("OAuth client ID", &c.AccessKeyID)
+		prompt("OAuth client secret", &c.SecretAccessKey)
+		if c.Auth == "refresh_token" {
+			prompt("Refresh token", &c.RefreshToken)
+		}
+	case VMware, Synology, WebDAV:
+		if kind == WebDAV && c.Auth == "bearer" {
+			prompt("Bearer token", &c.Token)
+		} else {
+			prompt("Username", &c.User)
+			prompt("Password", &c.Password)
+		}
+	case SMB, MQTT, AMQP, Kafka:
+		if c.User != "" {
+			prompt("Password", &c.Password)
+		}
+	case Telegram, GitHub, GitLab:
 		prompt("API token", &c.Token)
 	case Docker, Kubernetes:
 		key(keyPath, &c.PrivateKey)

@@ -24,7 +24,7 @@ import (
 
 func localEndpoint(kind string) bool {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case vault.Docker, vault.Kubernetes, vault.S3, vault.GitLab, vault.GitHub, vault.API:
+	case vault.VMware, vault.Synology, vault.WebDAV, vault.OAuth2, vault.Bitwarden, vault.Docker, vault.Kubernetes, vault.S3, vault.GitLab, vault.GitHub, vault.API:
 		return true
 	}
 	return false
@@ -70,6 +70,9 @@ func configureClientTLS(client *http.Client, c vault.Credentials) error {
 func accessToken(ctx context.Context, client *http.Client, kind string, c vault.Credentials) (string, error) {
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, client)
 	var source oauth2.TokenSource
+	if kind == vault.OAuth2 || kind == vault.Bitwarden {
+		return grantToken(ctx, kind, c)
+	}
 	if kind == vault.GCP {
 		cfg := jwt.Config{Email: c.User, PrivateKey: []byte(c.PrivateKey), Scopes: strings.Fields(c.Scope), TokenURL: "https://oauth2.googleapis.com/token"}
 		source = cfg.TokenSource(ctx)

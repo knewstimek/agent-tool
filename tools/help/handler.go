@@ -397,7 +397,7 @@ Find SSH/SFTP, database and HTTP profiles by non-secret metadata.
 Use kind to filter. Omit query to list. Every word matches part of a name, alias, description, or tag, ignoring case.
 Vault results appear first. Set storage to vault or legacy to filter, and check warnings when a source could not be read.
 Use limit (default 20, max 100) and pass next_offset as offset with the same filters to continue.
-Pass connection_profile to ssh, sftp, mysql, redis, sql or httpreq. For sql and httpreq, set profile_kind to the returned kind.
+Pass connection_profile to ssh, sftp, mysql, redis, smb, broker, sql or httpreq. For broker, sql and httpreq, set profile_kind to the returned kind.
 Through toolbox: operation=call, tool=profile_search, arguments={"kind":"mysql","query":"reporting"}.
 For registration and revision history see tools/credential_vault.
 
@@ -413,6 +413,13 @@ s3 takes --region and the exact object store origin. Include the bucket in the p
 oci takes --key-file for the signing PEM. Enter tenancy/user/fingerprint when prompted. ncloud defaults to ncloud.apigw.ntruss.com.
 gcp takes --service-account FILE and optional --scope. azure uses tenant, client ID and secret with optional --scope and defaults to management.azure.com.
 docker and kubernetes take --cert-file and --key-file plus optional --ca-file. Omit both client files for a Kubernetes token.
+api --auth path_token replaces one {token} in the URL path. For telegram use https://api.telegram.org/getMe without a token.
+oauth2 needs --token-url and --grant client_credentials or refresh_token. Optional --scope applies to client credentials. Rotated refresh tokens last only in memory.
+bitwarden uses an organization API key. For EU set --endpoint https://api.bitwarden.eu. Self-hosted servers also need --token-url.
+To copy a single login from an unlocked Bitwarden CLI, pipe bw get item ITEM_ID to agent-tool vault put KIND NAME --bw-item-stdin with the target flags. The password becomes the token for token profiles.
+vmware targets vCenter /api and synology targets DSM /webapi. Use password logins without interactive challenges. Each call opens and closes a session.
+webdav accepts --auth basic or bearer. For private HTTPS origins enable allow_http_private.
+For smb, mqtt, amqp and kafka use --host and optional --port and --user. See tools/smb and tools/broker.
 An optional vault created with vault init --passphrase requires vault unlock before connecting.
 Use vault list and vault history KIND NAME to read revisions. Pass --revision N on edits, replacement, and deletion.
 Run agent-tool vault import-ssh to copy legacy profiles under new names ending in -vault while keeping the original JSON and keys.
@@ -449,6 +456,7 @@ Atomic file write (temp file + rename). Auto-creates parent directories.
 
 ## httpreq
 Execute HTTP requests with any method (GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS).
+WebDAV adds PROPFIND (default Depth 1), MKCOL, COPY and MOVE. For COPY and MOVE set an absolute same-origin Destination header. Set Overwrite to T to replace.
 Set connection_profile and profile_kind from profile_search. Use the exact HTTPS origin, or api.cloudflare.com/client/v4/ for Cloudflare. Vault requests reject proxy overrides and stop at redirects. See tools/credential_vault.
 ECH and DoH enabled by default. Cloud metadata SSRF protection. HTTP and SOCKS5 proxy support.
 DLP: POST/PUT/PATCH bodies are scanned for sensitive data (PEM keys, AWS keys, tokens, .env dumps) and blocked before transmission.
@@ -518,6 +526,20 @@ Connections use utf8mb4 for client, connection, and result text.
 Set tls=true to use verified TLS 1.2 or newer.
 Defaults: max_rows=1000, max_columns=100, max_value_chars=200,
 max_output_chars=32768 (max 131072). Use SQL LIMIT/OFFSET for deterministic paging.
+
+## smb
+List a directory or read and write short UTF-8 files on a signed SMB share.
+Use vault put smb NAME --host HOST --share SHARE --user USER with optional --domain.
+Set connection_profile and operation=list, read or write. Use a relative path and content for writes.
+Lists stop at 100 entries and text at 32768 bytes. Set overwrite=true to replace files. Private hosts follow allow_ssh_private.
+
+## broker
+Exchange one message with MQTT 5, RabbitMQ AMQP 0-9-1 or Kafka.
+Set connection_profile, profile_kind (mqtt, amqp or kafka), topic and operation=read or publish. Supply payload for publish.
+MQTT read waits for a matching message. AMQP uses a queue name as topic. Use inspect for counts. Read requeues and can affect ordering or redelivery counts.
+Kafka accepts partition and offset. Read starts at the earliest available offset by default. Use offsets to find the range.
+Vault flags include --tls=false for plaintext, --vhost for AMQP and --brokers for extra permitted Kafka host:port pairs. Kafka supports SASL PLAIN or anonymous access.
+Private hosts follow allow_redis_private. Check broker state before retrying a timed-out publish.
 
 ## sql
 Run a statement with a postgres, mssql or oracle vault profile.

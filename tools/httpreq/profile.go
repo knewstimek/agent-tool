@@ -16,40 +16,47 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 )
 
-func authorizeProfile(ctx context.Context, req *http.Request, input HTTPReqInput, client *http.Client) (func(string) string, error) {
+func authorizeProfile(ctx context.Context, req *http.Request, input HTTPReqInput, client *http.Client) (func(string) string, func(), error) {
 	kind := strings.ToLower(strings.TrimSpace(input.ProfileKind))
 	if !vault.IsHTTP(kind) {
-		return nil, fmt.Errorf("expected HTTP profile_kind; see tools/credential_vault")
+		return nil, nil, fmt.Errorf("expected HTTP profile_kind; see tools/credential_vault")
 	}
 	if input.ProxyURL != "" {
-		return nil, fmt.Errorf("proxy_url is unavailable for vault requests")
+		return nil, nil, fmt.Errorf("proxy_url is unavailable for vault requests")
 	}
 	for name := range input.Headers {
 		switch strings.ToLower(strings.TrimSpace(name)) {
-		case "authorization", "proxy-authorization", "x-auth-key", "x-auth-email",
+		case "cookie", "vmware-api-session-id", "authorization", "proxy-authorization", "x-auth-key", "x-auth-email",
 			"x-ncp-apigw-timestamp", "x-ncp-iam-access-key", "x-ncp-apigw-signature-v2", "private-token", "x-amz-security-token", "x-amz-date", "x-amz-content-sha256":
-			return nil, fmt.Errorf("authentication headers are managed by the vault profile")
+			return nil, nil, fmt.Errorf("authentication headers are managed by the vault profile")
 		}
 	}
 	c, err := vault.Resolve(ctx, kind, strings.TrimSpace(input.ConnectionProfile))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := checkOrigin(req, kind, c); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	switch kind {
 	case vault.Docker, vault.Kubernetes:
 		if err := configureClientTLS(client, c); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-	case vault.GCP, vault.Azure:
+	case vault.VMware, vault.Synology:
+		return loginSession(ctx, client, req, kind, c)
+	case vault.WebDAV:
+		if err := checkDAV(req, c.Endpoint); err != nil {
+			return nil, nil, err
+		}
+	case vault.GCP, vault.Azure, vault.Bitwarden, vault.OAuth2:
 		c.Token, err = accessToken(ctx, client, kind, c)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return signProfile(ctx, req, kind, c, input.Body, time.Now().UTC())
+	redact, err := signProfile(ctx, req, kind, c, input.Body, time.Now().UTC())
+	return redact, nil, err
 }
 
 func signProfile(ctx context.Context, req *http.Request, kind string, c vault.Credentials, body string, now time.Time) (func(string) string, error) {
@@ -64,14 +71,19 @@ func signProfile(ctx context.Context, req *http.Request, kind string, c vault.Cr
 		}
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 		secrets = []string{c.Token}
-	case vault.API, vault.GitHub, vault.GitLab, vault.Azure, vault.GCP, vault.Kubernetes, vault.Docker:
+	case vault.Telegram, vault.OAuth2, vault.Bitwarden, vault.WebDAV, vault.API, vault.GitHub, vault.GitLab, vault.Azure, vault.GCP, vault.Kubernetes, vault.Docker:
 		name, value := "Authorization", "Bearer "+c.Token
 		switch {
 		case kind == vault.Docker || kind == vault.Kubernetes && c.Certificate != "":
 			return func(s string) string { return s }, nil
 		case kind == vault.GitLab:
 			name, value = "Private-Token", c.Token
-		case kind == vault.API && c.Auth == "basic":
+		case kind == vault.Telegram || kind == vault.API && c.Auth == "path_token":
+			if err := addPathToken(req, kind, c.Token); err != nil {
+				return nil, err
+			}
+			secrets = tokenVariants(c.Token)
+		case kind == vault.API && c.Auth == "basic" || kind == vault.WebDAV && c.Auth != "bearer":
 			req.SetBasicAuth(c.User, c.Password)
 			secrets = []string{strings.TrimPrefix(req.Header.Get(name), "Basic "), c.Password, c.User}
 		case kind == vault.API && (c.Auth == "custom_header" || c.Auth == "api_key"):
