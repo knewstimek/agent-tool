@@ -443,8 +443,8 @@ Keep aliases, descriptions, and tags free of credentials. Old connections.json f
 ## ssh_key
 Convert a local SSH private-key file between PPK, PEM, PKCS#8 and OpenSSH.
 The input format is auto-detected. Output formats: ppk (PuTTY PPK v3), pem (traditional key-specific PEM),
-openssh (modern OpenSSH), or pkcs8. RSA, ECDSA, Ed25519, and DSA are supported where
-the target format permits them. output_passphrase is supported for ppk and openssh;
+openssh (modern OpenSSH), or pkcs8. RSA, ECDSA and Ed25519 keys are supported; the key type
+stays the same. Replace a DSA key with a new one: ssh-keygen -t ed25519. output_passphrase is supported for ppk and openssh;
 legacy encrypted PEM is intentionally not generated. The tool never returns key
 material, writes new files with mode 0600, and refuses replacement unless overwrite=true.
 
