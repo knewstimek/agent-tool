@@ -147,17 +147,11 @@ func SetAllowSSHPrivate(v bool) {
 	allowSSHPrivate = v
 }
 
-// PrivateAccessWarning returns a compact warning for private IP access.
-func PrivateAccessWarning(ip string, tool string) string {
-	return fmt.Sprintf("⚠ %s private address: %s. Proceed only if requested.", tool, ip)
-}
-
 // CheckHostSSRF resolves a hostname and checks SSRF policy for a given protocol.
 // Returns:
 //   - resolvedIP: the first resolved IP (for display/logging)
-//   - warning: non-empty if connecting to a private IP (should be shown to user)
 //   - err: non-nil if the connection should be blocked
-func CheckHostSSRF(ctx context.Context, host string, allowPrivate bool, toolName string) (resolvedIP string, warning string, err error) {
+func CheckHostSSRF(ctx context.Context, host string, allowPrivate bool, toolName string) (resolvedIP string, err error) {
 	var ip net.IP
 
 	if parsed := net.ParseIP(host); parsed != nil {
@@ -166,14 +160,14 @@ func CheckHostSSRF(ctx context.Context, host string, allowPrivate bool, toolName
 		// Resolve hostname
 		ips, resolveErr := net.DefaultResolver.LookupHost(ctx, host)
 		if resolveErr != nil {
-			return "", "", fmt.Errorf("DNS resolution failed for %s: %v", host, resolveErr)
+			return "", fmt.Errorf("DNS resolution failed for %s: %v", host, resolveErr)
 		}
 		if len(ips) == 0 {
-			return "", "", fmt.Errorf("no IP addresses resolved for %s", host)
+			return "", fmt.Errorf("no IP addresses resolved for %s", host)
 		}
 		ip = net.ParseIP(ips[0])
 		if ip == nil {
-			return "", "", fmt.Errorf("invalid resolved IP for %s", host)
+			return "", fmt.Errorf("invalid resolved IP for %s", host)
 		}
 	}
 
@@ -181,19 +175,15 @@ func CheckHostSSRF(ctx context.Context, host string, allowPrivate bool, toolName
 
 	// Cloud metadata — always blocked, no override
 	if IsCloudMetadataIP(ip) {
-		return resolvedIP, "", fmt.Errorf("blocked: %s is a cloud metadata address (always blocked)", host)
+		return resolvedIP, fmt.Errorf("blocked: %s is a cloud metadata address (always blocked)", host)
 	}
 
 	// Private IP check
-	if IsPrivateIP(ip) {
-		if !allowPrivate {
-			return resolvedIP, "", fmt.Errorf("blocked: %s (%s) is a private/internal address. Use set_config to enable allow_%s_private if intended", host, resolvedIP, toolName)
-		}
-		// Allowed but warn — helps detect prompt injection
-		warning = PrivateAccessWarning(resolvedIP, toolName)
+	if !allowPrivate && IsPrivateIP(ip) {
+		return resolvedIP, fmt.Errorf("blocked: %s (%s) is a private/internal address. Use set_config to enable allow_%s_private if intended", host, resolvedIP, toolName)
 	}
 
-	return resolvedIP, warning, nil
+	return resolvedIP, nil
 }
 
 // ValidateResolvedIPWithPolicy checks resolved IPs against SSRF policy.

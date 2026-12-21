@@ -44,7 +44,6 @@ type ConnectionProfile struct {
 	JumpPassword     string      `json:"jump_password,omitempty"`
 	JumpKeyFile      string      `json:"jump_key_file,omitempty"`
 	JumpPassphrase   string      `json:"jump_passphrase,omitempty"`
-	Trusted          bool        `json:"trusted,omitempty"`
 	searchMetadata   profileSearchMetadata
 	vaultName        string
 	vaultFingerprint [sha256.Size]byte
@@ -52,12 +51,9 @@ type ConnectionProfile struct {
 	jumpPrivateKey   string
 }
 
-// UnmarshalJSON treats local connection profiles as trusted unless they
-// explicitly opt out. Profiles are user-maintained local configuration, while
-// ad-hoc connection requests remain untrusted.
 func (p *ConnectionProfile) UnmarshalJSON(data []byte) error {
 	type profileAlias ConnectionProfile
-	decoded := profileAlias{Trusted: true}
+	var decoded profileAlias
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
 	}
@@ -106,7 +102,7 @@ func ConnectionAliasScope(input SSHInput) string {
 			profile.JumpPort = canonical.JumpPortInt
 		}
 	}
-	profile.RemoteRoot, profile.RemoteShell, profile.Trusted = "", "", false
+	profile.RemoteRoot, profile.RemoteShell = "", ""
 	data, _ := json.Marshal(profile)
 	if profile.vaultName != "" {
 		data = fmt.Appendf(data, "\x00%q\x00%q\x00%q", profile.vaultName, profile.privateKey, profile.jumpPrivateKey)
@@ -197,10 +193,6 @@ func resolveConnection(ctx context.Context, owner *mcp.ServerSession, input *SSH
 	if base.vaultName != "" && hasOverrides {
 		return "", fmt.Errorf("vault SSH profiles cannot be combined with host, authentication, or jump overrides")
 	}
-	if profileName != "" && hasOverrides {
-		// Redirecting a trusted profile must not inherit warning suppression.
-		base.Trusted = false
-	}
 	applyProfileDefaults(input, base)
 	if expandRoot != nil {
 		input.RemoteRoot, err = expandRoot(input.RemoteRoot)
@@ -211,10 +203,6 @@ func resolveConnection(ctx context.Context, owner *mcp.ServerSession, input *SSH
 	if err := normalizeRemoteRoot(input); err != nil {
 		return "", err
 	}
-	if base.Trusted {
-		input.TrustedProfile = true
-	}
-
 	if handleID == "" || input.RemoteRoot != base.RemoteRoot || input.RemoteShell != base.RemoteShell {
 		handleID, err = rememberConnection(owner, *input)
 		if err != nil {
@@ -379,7 +367,6 @@ func profileFromInput(input SSHInput) ConnectionProfile {
 		HostKeyCheck: input.HostKeyCheck, JumpHost: input.JumpHost, JumpPort: input.JumpPort,
 		JumpUser: input.JumpUser, JumpPassword: input.JumpPassword,
 		JumpKeyFile: input.JumpKeyFile, JumpPassphrase: input.JumpPassphrase,
-		Trusted:   input.TrustedProfile,
 		vaultName: input.vaultName, vaultFingerprint: input.vaultFingerprint, privateKey: input.privateKey, jumpPrivateKey: input.jumpPrivateKey,
 	}
 }

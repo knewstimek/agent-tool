@@ -133,11 +133,10 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input MySQLInput) (*m
 	}
 
 	// SSRF policy: cloud metadata always blocked. Private IPs allowed by default
-	// (configurable via set_config allow_mysql_private). Warning shown on every
-	// private IP access to help detect prompt injection attacks.
+	// (configurable via set_config allow_mysql_private).
 	// Use resolved IP for connection to prevent DNS rebinding (TOCTOU).
 	// CheckHostSSRF resolves DNS and validates; we connect to the validated IP.
-	resolvedIP, ssrfWarning, ssrfErr := common.CheckHostSSRF(ctx, input.Host, common.GetAllowMySQLPrivate(), "mysql")
+	resolvedIP, ssrfErr := common.CheckHostSSRF(ctx, input.Host, common.GetAllowMySQLPrivate(), "mysql")
 	if ssrfErr != nil {
 		return errorResult(ssrfErr.Error())
 	}
@@ -206,11 +205,6 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input MySQLInput) (*m
 	}
 	if err != nil {
 		return errorResult(fmt.Sprintf("query failed: %s", sanitizeError(err, input.Password)))
-	}
-
-	// Prepend SSRF warning if connecting to a private IP
-	if ssrfWarning != "" {
-		result = ssrfWarning + "\n\n" + result
 	}
 
 	return &mcp.CallToolResult{

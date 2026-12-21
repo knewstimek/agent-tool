@@ -46,7 +46,7 @@ func TestResponseOutput(t *testing.T) {
 		{HTTPReqInput{Method: "GET", URL: server.URL + "/long", MaxResponseKB: "2"}, false, []string{"exceeded 2 KB", "\u4e2d"}},
 		{HTTPReqInput{Operation: "openapi", URL: server.URL + "/spec"}, false, []string{"GET /a readA", "1 matches"}},
 		{HTTPReqInput{Operation: "openapi", URL: server.URL + "/badspec"}, true, []string{"path /a must be an object"}},
-		{HTTPReqInput{Operation: "sse_open", URL: server.URL + "/events"}, false, []string{`"stream_id"`, `"warning"`}},
+		{HTTPReqInput{Operation: "sse_open", URL: server.URL + "/events"}, false, []string{`"stream_id"`}},
 		{HTTPReqInput{Operation: "sse_open", URL: server.URL + "/spec"}, true, []string{"text/event-stream"}},
 	} {
 		tc.in.NoDoH, tc.in.NoECH, tc.in.TimeoutSec = true, true, 3
@@ -56,12 +56,12 @@ func TestResponseOutput(t *testing.T) {
 			t.Errorf("%s %s: err=%v %s", tc.in.Operation, tc.in.URL, err, text)
 			continue
 		}
-		for _, want := range append(tc.want, "127.0.0.1", "private") {
+		for _, want := range tc.want {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s %s: missing %q in %.300q", tc.in.Operation, tc.in.URL, want, text)
 			}
 		}
-		if strings.Contains(text, "%!") || strings.Contains(text, "Binary response") {
+		if strings.Contains(text, "%!") || strings.Contains(text, "private address") || strings.Contains(text, "Binary response") {
 			t.Errorf("%s %s: bad output %.300q", tc.in.Operation, tc.in.URL, text)
 		}
 	}

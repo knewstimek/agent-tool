@@ -131,18 +131,13 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input SFTPInput) (*mc
 	}
 
 	// SSRF policy: cloud metadata is always blocked. Private addresses are
-	// allowed only by policy, and trusted local profiles warn once per session.
-	_, ssrfWarning, ssrfErr := common.CheckHostSSRF(ctx, input.Host, common.GetAllowSSHPrivate(), "ssh")
-	if ssrfErr != nil {
+	// allowed only by policy.
+	if _, ssrfErr := common.CheckHostSSRF(ctx, input.Host, common.GetAllowSSHPrivate(), "ssh"); ssrfErr != nil {
 		return errorResult(ssrfErr.Error())
 	}
 	if input.JumpHost != "" {
-		_, jumpWarning, jumpErr := common.CheckHostSSRF(ctx, input.JumpHost, common.GetAllowSSHPrivate(), "ssh")
-		if jumpErr != nil {
+		if _, jumpErr := common.CheckHostSSRF(ctx, input.JumpHost, common.GetAllowSSHPrivate(), "ssh"); jumpErr != nil {
 			return errorResult(fmt.Sprintf("jump_host: %s", jumpErr.Error()))
-		}
-		if ssrfWarning == "" {
-			ssrfWarning = jumpWarning
 		}
 	}
 
@@ -185,9 +180,6 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input SFTPInput) (*mc
 		if !input.Quiet && !input.ResultOnly {
 			msg = fmt.Sprintf("connection_id: %s\n%s", connectionID, msg)
 		}
-		if ssrfWarning != "" {
-			msg = ssrfWarning + "\n\n" + msg
-		}
 		return &mcp.CallToolResult{
 			Content: []mcp.Content{&mcp.TextContent{Text: msg}},
 		}, SFTPOutput{Result: msg, ConnectionID: connectionID}, nil
@@ -200,9 +192,6 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input SFTPInput) (*mc
 		msg := fmt.Sprintf("Download started in background.\nTransfer ID: %s\nRemote: %s\nLocal: %s\n\nUse operation=status with transfer_id=%q to check progress.\nUse operation=cancel with transfer_id=%q to cancel.", id, input.displayRemote(input.RemotePath), input.displayLocal(), id, id)
 		if !input.Quiet && !input.ResultOnly {
 			msg = fmt.Sprintf("connection_id: %s\n%s", connectionID, msg)
-		}
-		if ssrfWarning != "" {
-			msg = ssrfWarning + "\n\n" + msg
 		}
 		return &mcp.CallToolResult{
 			Content: []mcp.Content{&mcp.TextContent{Text: msg}},
@@ -277,9 +266,6 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input SFTPInput) (*mc
 	sb.WriteString(result)
 
 	output := sb.String()
-	if warning := ssh.PrivateWarningForConnection(sshInput, ssrfWarning); warning != "" {
-		output = warning + "\n\n" + output
-	}
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{&mcp.TextContent{Text: output}},
 	}, SFTPOutput{Result: output, ConnectionID: connectionID, Uploaded: uploaded}, nil

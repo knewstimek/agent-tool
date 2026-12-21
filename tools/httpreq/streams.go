@@ -206,7 +206,7 @@ func (s *stream) webhook(c vault.Credentials) http.Handler {
 	})
 }
 
-func openStream(ctx context.Context, in HTTPReqInput, req *http.Request, client *http.Client, redact func(string) string, cleanup func(), handedOff *bool, limit int, warning string) (*mcp.CallToolResult, HTTPReqOutput, error) {
+func openStream(ctx context.Context, in HTTPReqInput, req *http.Request, client *http.Client, redact func(string) string, cleanup func(), handedOff *bool, limit int) (*mcp.CallToolResult, HTTPReqOutput, error) {
 	s := newStream(ctx, strings.TrimSuffix(in.Operation, "_open"), limit)
 	stop := context.AfterFunc(ctx, s.cancel)
 	defer stop()
@@ -262,11 +262,7 @@ func openStream(ctx context.Context, in HTTPReqInput, req *http.Request, client 
 	}
 	*handedOff = true
 	go func() { defer close(s.done); defer cleanup(); pump() }()
-	opened := map[string]any{"stream_id": id, "stream": s}
-	if warning != "" {
-		opened["warning"] = warning
-	}
-	return streamResult(opened)
+	return streamResult(map[string]any{"stream_id": id, "stream": s})
 }
 
 // CR must dispatch immediately, even when a following LF arrives in another read.

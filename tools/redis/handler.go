@@ -136,10 +136,9 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input RedisInput) (*m
 	}
 
 	// SSRF policy: cloud metadata always blocked. Private IPs allowed by default
-	// (configurable via set_config allow_redis_private). Warning shown on every
-	// private IP access to help detect prompt injection attacks.
+	// (configurable via set_config allow_redis_private).
 	// Use resolved IP for connection to prevent DNS rebinding (TOCTOU).
-	resolvedIP, ssrfWarning, ssrfErr := common.CheckHostSSRF(ctx, input.Host, common.GetAllowRedisPrivate(), "redis")
+	resolvedIP, ssrfErr := common.CheckHostSSRF(ctx, input.Host, common.GetAllowRedisPrivate(), "redis")
 	if ssrfErr != nil {
 		if input.ConnectionProfile != "" {
 			return errorResult("Redis host blocked or unresolved; check allow_redis_private")
@@ -196,15 +195,6 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input RedisInput) (*m
 	}
 
 	result := formatResult(cmd, input.MaxValueChars, input.MaxOutputChars)
-
-	// Prepend SSRF warning if connecting to a private IP
-	if ssrfWarning != "" {
-		if input.ConnectionProfile != "" {
-			ssrfWarning = "Private Redis address"
-		}
-		result = ssrfWarning + "\n\n" + result
-		result, _ = common.TruncateRunes(result, input.MaxOutputChars, outputTruncatedSuffix)
-	}
 
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{&mcp.TextContent{Text: result}},

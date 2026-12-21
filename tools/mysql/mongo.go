@@ -64,7 +64,7 @@ func mongoCommand(in SQLInput) (bson.D, bool, error) {
 	}
 }
 
-func mongoQuery(ctx context.Context, c vault.Credentials, ip string, in SQLInput, private bool) (*mcp.CallToolResult, MySQLOutput, error) {
+func mongoQuery(ctx context.Context, c vault.Credentials, ip string, in SQLInput) (*mcp.CallToolResult, MySQLOutput, error) {
 	cmd, cursor, err := mongoCommand(in)
 	if err != nil {
 		return errorResult(err.Error())
@@ -89,9 +89,6 @@ func mongoQuery(ctx context.Context, c vault.Credentials, ip string, in SQLInput
 	defer client.Disconnect(ctx)
 	db := client.Database(c.Database)
 	var b strings.Builder
-	if private {
-		b.WriteString("Private database address\n")
-	}
 	appendRow := func(raw bson.Raw) bool {
 		data, e := bson.MarshalExtJSON(raw, false, false)
 		if e != nil || b.Len()+len(data)+1 > defaultMaxOutputChars {

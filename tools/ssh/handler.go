@@ -75,7 +75,6 @@ type SSHInput struct {
 	EchoCommand       interface{} `json:"echo_command,omitempty" jsonschema:"Echo the original remote command in normal output (default false)"`
 	ResultOnly        bool        `json:"result_only,omitempty" jsonschema:"Return only compact stdout, stderr, and exit_code JSON (default false)"`
 
-	TrustedProfile       bool   `json:"-"`
 	ResolvedConnectionID string `json:"-"`
 	requestSession       *mcp.ServerSession
 	vaultName            string
@@ -134,23 +133,18 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input SSHInput) (*mcp
 	}
 
 	// SSRF policy: cloud metadata always blocked. Private IPs allowed by default
-	// (configurable via set_config allow_ssh_private). Warning shown on every
-	// private IP access to help detect prompt injection attacks.
-	resolvedIP, ssrfWarning, ssrfErr := common.CheckHostSSRF(ctx, input.Host, common.GetAllowSSHPrivate(), "ssh")
+	// (configurable via set_config allow_ssh_private).
+	resolvedIP, ssrfErr := common.CheckHostSSRF(ctx, input.Host, common.GetAllowSSHPrivate(), "ssh")
 	if ssrfErr != nil {
 		return errorResult(ssrfErr.Error())
 	}
 	// Also check jump host — prevents SSRF via ProxyJump to cloud metadata
 	jumpResolvedIP := ""
 	if input.JumpHost != "" {
-		var jumpWarning string
 		var jumpErr error
-		jumpResolvedIP, jumpWarning, jumpErr = common.CheckHostSSRF(ctx, input.JumpHost, common.GetAllowSSHPrivate(), "ssh")
+		jumpResolvedIP, jumpErr = common.CheckHostSSRF(ctx, input.JumpHost, common.GetAllowSSHPrivate(), "ssh")
 		if jumpErr != nil {
 			return errorResult(fmt.Sprintf("jump_host: %s", jumpErr.Error()))
-		}
-		if jumpWarning != "" && ssrfWarning == "" {
-			ssrfWarning = jumpWarning
 		}
 	}
 
@@ -216,9 +210,6 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input SSHInput) (*mcp
 		if !input.Quiet && !input.ResultOnly {
 			msg = fmt.Sprintf("connection_id: %s\n%s", connectionID, msg)
 		}
-		if warning := PrivateWarningForConnection(input, ssrfWarning); warning != "" {
-			msg = warning + "\n\n" + msg
-		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: msg}}}, SSHOutput{Result: msg, JobID: job.ID(), Status: "running", ConnectionID: connectionID}, nil
 	}
 
@@ -243,9 +234,8 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input SSHInput) (*mcp
 			Stderr         string `json:"stderr"`
 			ExitCode       int    `json:"exit_code"`
 			ConnectionID   string `json:"connection_id,omitempty"`
-			Warning        string `json:"warning,omitempty"`
 			CleanupWarning string `json:"cleanup_warning,omitempty"`
-		}{result.Stdout, result.Stderr, result.ExitCode, connectionID, PrivateWarningForConnection(input, ssrfWarning), cleanupWarning})
+		}{result.Stdout, result.Stderr, result.ExitCode, connectionID, cleanupWarning})
 		if marshalErr != nil {
 			return errorResult(fmt.Sprintf("cannot encode SSH result: %v", marshalErr))
 		}
@@ -303,9 +293,6 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input SSHInput) (*mcp
 		sb.WriteString("\n[cleanup_warning: " + cleanupWarning + "]")
 	}
 	output := sb.String()
-	if ssrfWarning != "" && (!input.TrustedProfile || pool.consumePrivateWarning(key)) {
-		output = ssrfWarning + "\n\n" + output
-	}
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{&mcp.TextContent{Text: output}},
 		IsError: result.ExitCode != 0,

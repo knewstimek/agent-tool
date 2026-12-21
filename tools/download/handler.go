@@ -52,9 +52,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input DownloadInput) 
 		return errorResult("only http and https URLs are supported")
 	}
 
-	// SSRF policy check — warn on private IP access (helps detect prompt injection)
-	_, ssrfWarning, ssrfErr := common.CheckHostSSRF(ctx, parsedURL.Hostname(), common.GetAllowHTTPPrivate(), "http")
-	if ssrfErr != nil {
+	if _, ssrfErr := common.CheckHostSSRF(ctx, parsedURL.Hostname(), common.GetAllowHTTPPrivate(), "http"); ssrfErr != nil {
 		return errorResult(ssrfErr.Error())
 	}
 
@@ -134,11 +132,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input DownloadInput) 
 	// Execute with ECH support
 	resp, err := common.DoRequestWithECH(ctx, client, httpReq, !noECH && common.GetEnableECH())
 	if err != nil {
-		msg := fmt.Sprintf("request failed: %v", err)
-		if ssrfWarning != "" {
-			msg = ssrfWarning + "\n\n" + msg
-		}
-		return errorResult(msg)
+		return errorResult(fmt.Sprintf("request failed: %v", err))
 	}
 	defer resp.Body.Close()
 
@@ -202,10 +196,6 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input DownloadInput) 
 	sizeStr := formatSize(written)
 	msg := fmt.Sprintf("Downloaded: %s\nSaved to: %s\nSize: %s\nContent-Type: %s",
 		input.URL, input.OutputPath, sizeStr, ct)
-
-	if ssrfWarning != "" {
-		msg = ssrfWarning + "\n\n" + msg
-	}
 
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{&mcp.TextContent{Text: msg}},

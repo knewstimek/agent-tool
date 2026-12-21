@@ -117,7 +117,7 @@ func tunnelTargets(ctx context.Context, mode string, items []string) (map[string
 		if err != nil || e != nil || n < 1 || n > 65535 || host == "" {
 			return nil, fmt.Errorf("expected host:port target")
 		}
-		ip, _, err := common.CheckHostSSRF(ctx, host, common.GetAllowSSHPrivate(), "ssh")
+		ip, err := common.CheckHostSSRF(ctx, host, common.GetAllowSSHPrivate(), "ssh")
 		if err != nil {
 			return nil, fmt.Errorf("blocked or unresolved tunnel target")
 		}

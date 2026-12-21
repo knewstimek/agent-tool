@@ -27,13 +27,13 @@ func OpenRoute(ctx context.Context, name string) (*Route, error) {
 	if validateInput(&in) != nil || in.HostKeyCheck == "none" {
 		return nil, fmt.Errorf("invalid SSH profile or host verification")
 	}
-	ip, _, err := common.CheckHostSSRF(ctx, in.Host, common.GetAllowSSHPrivate(), "ssh")
+	ip, err := common.CheckHostSSRF(ctx, in.Host, common.GetAllowSSHPrivate(), "ssh")
 	if err != nil {
 		return nil, fmt.Errorf("SSH host blocked or unresolved")
 	}
 	jump := ""
 	if in.JumpHost != "" {
-		jump, _, err = common.CheckHostSSRF(ctx, in.JumpHost, common.GetAllowSSHPrivate(), "ssh")
+		jump, err = common.CheckHostSSRF(ctx, in.JumpHost, common.GetAllowSSHPrivate(), "ssh")
 		if err != nil {
 			return nil, fmt.Errorf("SSH jump host blocked or unresolved")
 		}
@@ -89,7 +89,7 @@ func (r *Route) DialContext(ctx context.Context, network, addr string) (net.Conn
 	if err != nil || net.ParseIP(host) == nil || network != "tcp" {
 		return nil, fmt.Errorf("SSH route requires a validated TCP address")
 	}
-	if _, _, err := common.CheckHostSSRF(ctx, host, common.GetAllowSSHPrivate(), "ssh"); err != nil {
+	if _, err := common.CheckHostSSRF(ctx, host, common.GetAllowSSHPrivate(), "ssh"); err != nil {
 		return nil, err
 	}
 	conn, err := r.d.client.DialContext(ctx, network, addr)

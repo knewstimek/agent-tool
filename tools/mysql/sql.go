@@ -120,7 +120,7 @@ func handleSQL(ctx context.Context, _ *mcp.CallToolRequest, input SQLInput) (*mc
 	if err != nil {
 		return errorResult(err.Error())
 	}
-	ip, warning, err := common.CheckHostSSRF(ctx, c.Host, common.GetAllowMySQLPrivate(), "mysql")
+	ip, err := common.CheckHostSSRF(ctx, c.Host, common.GetAllowMySQLPrivate(), "mysql")
 	if err != nil {
 		return errorResult("database host blocked or unresolved; check allow_mysql_private")
 	}
@@ -134,7 +134,7 @@ func handleSQL(ctx context.Context, _ *mcp.CallToolRequest, input SQLInput) (*mc
 	}
 	defer closeRoute()
 	if input.ProfileKind == vault.MongoDB {
-		return mongoQuery(ctx, c, ip, input, warning != "")
+		return mongoQuery(ctx, c, ip, input)
 	}
 	conn, err := sqlConnector(ctx, input.ProfileKind, c, ip, input.TimeoutSec)
 	if err != nil {
@@ -154,9 +154,6 @@ func handleSQL(ctx context.Context, _ *mcp.CallToolRequest, input SQLInput) (*mc
 	}
 	if err != nil {
 		return errorResult("query failed: " + c.ErrorText(err, ip))
-	}
-	if warning != "" {
-		result = "Private database address\n\n" + result
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: result}}}, MySQLOutput{Result: result}, nil
 }

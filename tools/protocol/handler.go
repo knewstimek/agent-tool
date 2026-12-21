@@ -63,7 +63,7 @@ func dial(ctx context.Context, addr string, private bool, policy string, secure 
 	if err != nil {
 		return nil, err
 	}
-	ip, _, err := common.CheckHostSSRF(ctx, host, private, policy)
+	ip, err := common.CheckHostSSRF(ctx, host, private, policy)
 	if err != nil {
 		// The original text names the host and its resolved address.
 		return nil, fmt.Errorf("host blocked or unresolved; check the profile host and allow_%s_private", policy)

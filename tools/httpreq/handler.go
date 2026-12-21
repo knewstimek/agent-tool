@@ -93,8 +93,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input HTTPReqInput) (
 		return errorResult("only http and https URLs are supported")
 	}
 
-	// SSRF policy check — warn on private IP access (helps detect prompt injection)
-	ip, ssrfWarning, ssrfErr := common.CheckHostSSRF(ctx, parsedURL.Hostname(), (!profileRequest || localEndpoint(input.ProfileKind)) && common.GetAllowHTTPPrivate(), "http")
+	ip, ssrfErr := common.CheckHostSSRF(ctx, parsedURL.Hostname(), (!profileRequest || localEndpoint(input.ProfileKind)) && common.GetAllowHTTPPrivate(), "http")
 	if ssrfErr != nil {
 		return errorResult(ssrfErr.Error())
 	}
@@ -246,11 +245,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input HTTPReqInput) (
 	if input.Operation == "sse_open" || input.Operation == "ws_open" {
 		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		client.Transport.(*http.Transport).ResponseHeaderTimeout = time.Duration(timeoutSec) * time.Second
-		result, out, err := openStream(ctx, input, httpReq, client, redact, cleanup, &handedOff, int(maxRespBytes), ssrfWarning)
-		if result.IsError {
-			return prefixWarning(ssrfWarning, result, out, err)
-		}
-		return result, out, err
+		return openStream(ctx, input, httpReq, client, redact, cleanup, &handedOff, int(maxRespBytes))
 	}
 	// Execute
 	resp, err := common.DoRequestWithECH(ctx, client, httpReq, !noECH && common.GetEnableECH())
@@ -258,16 +253,11 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input HTTPReqInput) (
 		if profileRequest {
 			return errorResult("vault HTTP request failed before receiving a response")
 		}
-		msg := fmt.Sprintf("request failed: %v", err)
-		if ssrfWarning != "" {
-			msg = ssrfWarning + "\n\n" + msg
-		}
-		return errorResult(msg)
+		return errorResult(fmt.Sprintf("request failed: %v", err))
 	}
 	defer resp.Body.Close()
 	if input.Operation == "openapi" && resp.StatusCode/100 == 2 {
-		result, out, err := apiIndex(resp.Body, input.Filter, redact, int(maxRespBytes))
-		return prefixWarning(ssrfWarning, result, out, err)
+		return apiIndex(resp.Body, input.Filter, redact, int(maxRespBytes))
 	}
 
 	// Format response header
@@ -325,10 +315,6 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input HTTPReqInput) (
 	}
 
 	result := sb.String()
-	if ssrfWarning != "" {
-		result = ssrfWarning + "\n\n" + result
-	}
-
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{&mcp.TextContent{Text: result}},
 		IsError: resp.StatusCode >= 400,
@@ -343,7 +329,7 @@ func routedDial(dial func(context.Context, string, string) (net.Conn, error), or
 		}
 		target := ip
 		if !strings.EqualFold(host, origin) {
-			target, _, err = common.CheckHostSSRF(ctx, host, common.GetAllowHTTPPrivate(), "http")
+			target, err = common.CheckHostSSRF(ctx, host, common.GetAllowHTTPPrivate(), "http")
 			if err != nil {
 				return nil, fmt.Errorf("SSH-routed authentication host blocked or unresolved")
 			}
@@ -357,18 +343,6 @@ func Register(server *mcp.Server) {
 		Name:        "httpreq",
 		Description: `Send HTTP/WebDAV requests, search OpenAPI or Swagger specs, or open webhooks, SSE and WebSockets. Use stream_id for read, send and close. See tools/httpreq.`,
 	}, Handle)
-}
-
-func prefixWarning(warning string, result *mcp.CallToolResult, out HTTPReqOutput, err error) (*mcp.CallToolResult, HTTPReqOutput, error) {
-	if warning == "" {
-		return result, out, err
-	}
-	text := result.Content[0].(*mcp.TextContent)
-	text.Text = warning + "\n\n" + text.Text
-	if out.Result != "" {
-		out.Result = text.Text
-	}
-	return result, out, err
 }
 
 func errorResult(msg string) (*mcp.CallToolResult, HTTPReqOutput, error) {
