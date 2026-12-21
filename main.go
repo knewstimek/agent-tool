@@ -260,19 +260,19 @@ func toolSpecs(server *mcp.Server) []toolbox.Spec {
 		{Name: "proclist", Group: "system", Register: func() { proclist.Register(server) }},
 		{Name: "prockill", Group: "system", Register: func() { prockill.Register(server) }},
 
-		{Name: "ssh", Group: "remote", Register: func() { ssh.Register(server) }},
+		{Name: "ssh", Group: "remote", Hint: "commands and TCP tunnels", Register: func() { ssh.Register(server) }},
 		{Name: "profile_search", Group: "remote", Register: func() { ssh.RegisterProfileSearch(server) }},
 		{Name: "ssh_key", Group: "remote", Register: func() { sshkey.Register(server) }},
 		{Name: "sftp", Group: "remote", Register: func() { sftptool.Register(server) }},
 		{Name: "download", Group: "remote", Register: func() { download.Register(server) }},
-		{Name: "httpreq", Group: "remote", Register: func() { httpreq.Register(server) }},
+		{Name: "httpreq", Group: "remote", Hint: "HTTP, WebDAV, OpenAPI, webhooks, SSE and WebSocket", Register: func() { httpreq.Register(server) }},
 		{Name: "netcheck", Group: "remote", Register: func() { netcheck.Register(server) }},
 
 		{Name: "query", Group: "data", Register: func() { query.Register(server) }},
-		{Name: "sql", Group: "data", Register: func() { mysqltool.RegisterSQL(server) }},
+		{Name: "sql", Group: "data", Hint: "PostgreSQL, SQL Server, Oracle and MongoDB", Register: func() { mysqltool.RegisterSQL(server) }},
 		{Name: "mysql", Group: "data", Register: func() { mysqltool.Register(server) }},
 		{Name: "smb", Group: "remote", Register: func() { protocol.RegisterSMB(server) }},
-		{Name: "broker", Group: "data", Register: func() { protocol.RegisterBroker(server) }},
+		{Name: "broker", Group: "data", Hint: "MQTT, RabbitMQ and Kafka", Register: func() { protocol.RegisterBroker(server) }},
 		{Name: "redis", Group: "data", Register: func() { redistool.Register(server) }},
 
 		{Name: "debug", Group: "analysis", Register: func() { debug.Register(server) }},

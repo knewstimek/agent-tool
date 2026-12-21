@@ -99,7 +99,7 @@ type BrokerInput struct {
 }
 
 func RegisterBroker(server *mcp.Server) {
-	common.SafeAddTool(server, &mcp.Tool{Name: "broker", Description: "Publish or read one MQTT 5, AMQP 0-9-1 or Kafka message. AMQP read requeues. Kafka read does not commit offsets."}, handleBroker)
+	common.SafeAddTool(server, &mcp.Tool{Name: "broker", Description: "Publish or read one MQTT 5, RabbitMQ (AMQP 0-9-1) or Kafka message. Use inspect for queue counts. AMQP read requeues. Kafka reads leave offsets uncommitted."}, handleBroker)
 }
 func handleBroker(ctx context.Context, _ *mcp.CallToolRequest, in BrokerInput) (*mcp.CallToolResult, Output, error) {
 	kind := in.ProfileKind

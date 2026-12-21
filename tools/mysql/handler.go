@@ -526,7 +526,7 @@ func sanitizeError(err error, password string) string {
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name:        "mysql",
-		Description: `Run MySQL/MariaDB SQL over utf8mb4. Page bounded results with LIMIT/OFFSET. Writes return affected rows and insert ID. Each call closes its connection.`,
+		Description: `Run MySQL/MariaDB SQL with connection_profile or direct credentials. Page results with LIMIT/OFFSET. Writes return affected rows and insert ID.`,
 	}, Handle)
 }
 

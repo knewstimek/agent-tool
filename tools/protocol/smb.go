@@ -26,7 +26,7 @@ type SMBInput struct {
 }
 
 func RegisterSMB(server *mcp.Server) {
-	common.SafeAddTool(server, &mcp.Tool{Name: "smb", Description: "List up to 100 entries or read and write small text files on an SMB share."}, handleSMB)
+	common.SafeAddTool(server, &mcp.Tool{Name: "smb", Description: "Use an SMB profile to list up to 100 entries or read and write UTF-8 files up to 32 KiB. Use share-relative paths."}, handleSMB)
 }
 
 func smbPath(name string) (string, error) {

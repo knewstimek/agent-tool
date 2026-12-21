@@ -14,7 +14,7 @@ Built-in tools in AI coding agents (Claude Code, Cursor, Codex, etc.) have known
 
 - **Tab indentation breaks**: LLMs output spaces, but your project uses tabs. The built-in Edit tool writes spaces as-is, corrupting your indentation style.
 - **Encoding corruption**: Editing EUC-KR, Shift-JIS, or GB18030 files silently converts them to UTF-8, breaking legacy projects.
-- **Too many separate tools**: Making the agent find, install, and configure Redis CLI, MySQL client, SSH client, etc. is tedious and error-prone. agent-tool bundles 43 tools into one binary and exposes them on demand through compact profiles.
+- **Too many separate tools**: Making the agent find, install, and configure Redis CLI, MySQL client, SSH client, etc. is tedious and error-prone. agent-tool bundles 46 tools including `toolbox` into one binary and exposes them on demand through compact profiles.
 - **No reverse engineering support**: Built-in tools can't disassemble binaries, inspect PE/ELF headers, find function boundaries, or search cross-references. agent-tool includes static binary analysis (disassembly, decompilation to C with PDB/DWARF types, xref, function detection), a DAP debugger, and CheatEngine-style memory tools -- giving your agent full reverse engineering capabilities.
 - **Network censorship**: In some countries, government-level web filtering breaks plain `curl`/`wget` requests. agent-tool uses ECH (Encrypted Client Hello) and DoH (DNS over HTTPS) by default to work around these restrictions.
 
@@ -35,7 +35,7 @@ to load only one operation's fields and required list, then invoke it through
 depend on dynamic tool-list refresh, so it works with fixed-binding clients such as
 Codex. Describe returns a tool/version-bound `schema_handle`; sending it on a later
 describe returns a short unchanged acknowledgement when the schema is still current.
-Common compact operations include SSH execution, MySQL queries, file copy, Windows
+Common compact operations include SSH commands and tunnels, HTTP requests and streams, MySQL queries, file copy, Windows
 screenshots/clipboard images, and static-analysis operations. You can also start
 with `--profile core-lite|coding|remote|analysis|full`.
 
@@ -47,13 +47,16 @@ Local relative paths resolve against an explicit workspace, then the MCP client 
 
 | Tool | Description | Status |
 |------|-------------|--------|
+| **Toolbox** | Discover, describe and call tools outside the current profile. Track jobs and retrieve saved output. | ✅ |
 | **Calc** | Exact integer arithmetic for addresses and offsets with hexadecimal and decimal results. See `agent_tool_help(topic="tools/calc")`. | ✅ |
 | **Edit** | String replacement with smart indentation and encoding preservation (supports dry_run) | ✅ |
+| **MultiEdit** | Apply ordered edits to one file. A failed edit leaves the file unchanged. | ✅ |
 | **Read** | Encoding-aware, line-numbered reading. Defaults to 400 lines/32K chars, reports truncation and exact `next_offset`, safely handles very long lines, optional SHA-256. Flexible offset and MCP ImageContent support | ✅ |
 | **Write** | Encoding-aware file creation/overwrite | ✅ |
 | **Grep** | Encoding-aware regex search with 32K output budget, compact file-grouped output, relative paths, `.gitignore`/`.ignore`/generated-directory filtering, binary detection, output modes/context, and deterministic `next_cursor` paging without repeated matches | ✅ |
 | **Glob** | Sorted, bounded file matching with `**`, relative paths, `.gitignore`/`.ignore`/generated-directory filtering, explicit `has_more`, and deterministic cursor paging | ✅ |
 | **ListDir** | Bounded/pageable directory listing. max_entries + continuation cursor, directory/file filters, entry-name glob filters, counts-only mode, flat/tree output | ✅ |
+| **DirectoryAlias** | Set session shortcuts for local directories and SSH/SFTP paths. | ✅ |
 | **Diff** | Compare two files with unified diff output (encoding-aware). Files differing only in line endings or a trailing newline say so instead of returning an empty diff | ✅ |
 | **Patch** | Apply unified diff patch to a file (supports dry_run). Each line keeps its own ending, so a mixed CRLF/LF file is not rewritten | ✅ |
 | **Checksum** | Compute file hash (md5, sha1, sha256) | ✅ |
@@ -64,20 +67,24 @@ Local relative paths resolve against an explicit workspace, then the MCP client 
 | **ProcList** | List running processes — PID, name, command line, memory. Sensitive args auto-masked. Filter by name or port | ✅ |
 | **ProcKill** | Kill, suspend, or resume processes by PID or port. Tree kill, signal selection (kill/term/hup/int/stop/cont), zombie handling (Linux), dry_run | ✅ |
 | **ProcExec** | Execute commands as new processes without blocking the agent: runs still going after `yield_after_sec` return a `job_id` (wait/status/tail/cancel/list, process-tree kill), background jobs keep capturing output, suspended start, lifetime timeout/env vars, and safe repeated-diagnostic compaction with expiring raw-output retrieval | ✅ |
-| **SSH** | SSH execution with 32K head+tail capture, original byte counts, proper non-zero-exit errors, and background jobs (`start/wait/status/tail/cancel`, also visible via `toolbox operation=job`), UTF-8 `powershell_script` output on non-English Windows. Auth-aware pooling, host-key verification, ProxyJump, IPv6 | ✅ |
+| **ProfileSearch** | Find connection profiles by name, alias, description or tag without returning credentials. | ✅ |
+| **SSH** | SSH execution with 32K head+tail capture, original byte counts, proper non-zero-exit errors, and background jobs (`start/wait/status/tail/cancel`, also visible via `toolbox operation=job`), UTF-8 `powershell_script` output on non-English Windows. Auth-aware pooling, host-key verification, ProxyJump, IPv6. Manage local, reverse and destination-limited SOCKS5 tunnels. | ✅ |
 | **SSHKey** | Convert local private keys between PuTTY PPK v3, traditional PEM, modern OpenSSH, and PKCS#8. Auto-detects input, supports encrypted PPK/OpenSSH output, writes mode 0600, and never returns key material | ✅ |
 | **SFTP** | Transfer files and manage remote filesystems over SSH. Upload, download, ls, stat, mkdir, rm, chmod, rename. Reuses SSH session pool. Max 2 GB per transfer | ✅ |
+| **SMB** | List share directories and read or write UTF-8 files up to 32 KiB with an SMB profile. | ✅ |
 | **Bash** | Persistent shell sessions with working directory/environment retention, safe repeated-diagnostic compaction, and expiring raw-output retrieval. Session pooling (max 5, idle timeout 30 min). Unix: bash/sh, Windows: PowerShell/git-bash/cmd | ✅ |
 | **Download** | Download files from URLs to disk. ECH + DoH by default. SSRF protection. HTTP/SOCKS5 proxy. Atomic write. Max 2 GB | ✅ |
-| **HTTPReq** | Execute HTTP requests with any method (GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS). API testing with custom headers, body, proxy. SSRF protection | ✅ |
+| **HTTPReq** | Send HTTP and WebDAV requests, receive authenticated webhooks, read SSE, exchange WebSocket messages and search OpenAPI 3 or Swagger 2 specs. | ✅ |
 | **Query** | Read one value from a JSON, YAML or TOML file by dot-notation path (e.g. `dependencies.react`, `services.web.ports[0]`, `users[*].email`); format from the extension or `format`. Saves tokens on large configs | ✅ |
 | **Copy** | Copy files/directories with atomic write and permission preservation. Recursive directory copy. Windows locked-file fallback (renames running exe/DLL aside). dry_run preview | ✅ |
 | **Mkdir** | Create directories with optional permission mode (octal, e.g. 0755). Recursive by default (mkdir -p). dry_run preview | ✅ |
 | **MultiRead** | Read up to 50 files with a call-wide 32K budget, 200-line per-file default, long-line safety, and per-file/overall continuation metadata. Hashes are opt-in | ✅ |
 | **RegexReplace** | Regex find-and-replace across files/directories. Encoding and line-ending preserving, capture groups ($1, $2). Skips binary files. dry_run preview | ✅ |
 | **NetCheck** | Network diagnostics: `external_ip` (public IPv4/IPv6 with provider fallback), `dns` (A/AAAA/MX/CNAME/TXT/NS/SOA over DoH or the system resolver), `tls` (certificate subject, issuer, expiry, SANs, TLS version, cipher), `port` (TCP OPEN/CLOSED with response time) | ✅ |
+| **SQL** | Use a saved profile to run PostgreSQL, SQL Server or Oracle SQL and MongoDB Extended JSON commands. | ✅ |
 | **MySQL** | Execute SQL queries on MySQL/MariaDB. Table-formatted SELECT results with configurable row/column/cell/total-output limits; affected rows for DML. Use SQL LIMIT/OFFSET for paging | ✅ |
-| **Redis** | Execute Redis commands with formatted output by type. TLS support. Dangerous commands (FLUSHALL, SHUTDOWN, etc.) blocked | ✅ |
+| **Broker** | Read or publish MQTT 5, RabbitMQ (AMQP 0-9-1) and Kafka messages. Inspect queues or check partition offsets. | ✅ |
+| **Redis** | Run one command using a Redis profile or direct connection. Supports ACL usernames and TLS. Commands such as FLUSHALL and SHUTDOWN are blocked. | ✅ |
 | **SLOC** | Count source lines of code per language. 70+ language detection, per-file/language breakdown, blank line stats, max_depth control | ✅ |
 | **Debug** | Interactive debugger via DAP (Debug Adapter Protocol). Full DAP coverage with bounded values/output and paging for variables, completions, modules, and loaded sources. Tested with dlv (Go), debugpy (Python), codelldb (C/C++/Rust). Works with any DAP-compatible adapter. Stdio and TCP modes. Note: vsdbg (Microsoft) requires VS Code licensing and is not usable standalone — use codelldb or netcoredbg as open-source alternatives | ✅ |
 | **Analyze** | Static binary analysis and reverse engineering of PE/ELF/Mach-O files. Decompiles x86/x64 PE/ELF functions to C with names and types from a matching PDB, embedded DWARF or IL2CPP metadata ([details](#decompilation)); x86/x64/ARM/ARM64 disassembly with filtered x86 ranges (see help topic `analyze/disassemble`); instruction search that traces constants or lists selected instructions in matching functions (help topic `analyze/instruction_search`); dataflow search showing where each function's arguments and the fields read through them are written, called, passed or returned, and where a register's value came from at a crash address; search for instruction sequences ending in ret, an indirect jmp/call or a system call (including ones starting inside other instructions) with their register, memory and stack effects, and decoding of address lists such as captured return-address chains, also at a module's live load address; xrefs to addresses, strings and struct fields; function bounds and call graphs; RTTI, vtable, pointer and struct-layout inspection; header parsing, imphash, Rich header, DWARF, regex-filtered strings, versioned analysis projects with global or folder-local storage (help `analyze/project`), multilingual strings and PE resource translations, typed PE reads, metadata and CLR comparisons, bounded byte regex and row calculations, statistics, joins and optional local persistence with CSV/JSONL export (help `analyze/calculations,result_options,result_store`), hexdump, pattern search, entropy, overlay detection and binary diff; persistent user annotations. Only `strings`, `entropy` and `bin_diff` are bound by `max_file_size_mb` | ✅ |
@@ -85,7 +92,7 @@ Local relative paths resolve against an explicit workspace, then the MCP client 
 | **Wintool** | Windows GUI automation — find/enumerate windows and child controls, capture screenshots (ImageContent PNG), read clipboard images, read/set text, click, type, send raw messages, show/hide/minimize/maximize, move/resize, close, focus. screenshot/clipboard return ImageContent by default (save_path option for file output). Enables AI agents to "see" and interact with GUI applications. Windows only | ✅ |
 | **CodeGraph** | Semantic code graph for C/C++, Python, Go, C#, Rust and Java: symbol definitions, callers/callees, call trees, class methods and inheritance, importers and unused symbols, across single projects or multi-root workspaces. Resolves overloads, virtual/interface dispatch, aliases and transitive includes. Fully embedded: no compiler, language server or external binary | ✅ |
 | **SetConfig** | Change runtime settings (encoding, file size limit, symlinks, workspace, etc.) | ✅ |
-| **Help** | Built-in usage guide for agents. The large `tools` and `analyze` references return an index and are read one section at a time (`analyze/decompile`) | ✅ |
+| **agent_tool_help** | Built-in usage guide for agents. The large `tools` and `analyze` references return an index and are read one section at a time (`analyze/decompile`) | ✅ |
 
 For reusable analysis rows, pass `output_format="json"` to `analyze`. See `agent_tool_help` topic `analyze/results` for paging, function selection and VA/RVA fields.
 
@@ -299,7 +306,7 @@ agent-tool uninstall opencode
 | Level | Flag | Auto-approved tools |
 |-------|------|---------------------|
 | Full (default) | _(none)_ | All tools (`mcp__agent-tool__*` wildcard) |
-| Safe | `--safe-approve` | 29 local-only tools (read, edit, write, grep, glob, etc.) — no SSH, HTTP, DB, bash, process control |
+| Safe | `--safe-approve` | 24 local tools (read, edit, write, grep, glob, etc.) — no SSH, HTTP, DB, bash, process control |
 | None | `--no-auto-approve` | No tools — every call requires manual approval |
 
 Approval level is independent of schema profile: installation may approve the full
@@ -437,9 +444,13 @@ connection; creation fails when no owned entry is available for eviction.
 
 ### Encrypted connection profiles
 
-Find encrypted SSH/SFTP, MySQL, Redis, `sql` (PostgreSQL, SQL Server, Oracle, MongoDB), `smb`, `broker` (MQTT, AMQP, Kafka) and `httpreq` (API, cloud, Git, containers, S3, OAuth, Telegram, VMware, Synology, Bitwarden and WebDAV) profiles with `profile_search`. See `agent_tool_help(topic="tools/credential_vault")` for setup and revisions.
+Register a profile with `agent-tool vault put KIND NAME`, find it with `profile_search` and pass its name as `connection_profile`. See `agent_tool_help(topic="tools/credential_vault")` for API, OAuth, cloud and service profiles, authentication and revisions.
 
-Save an SSH route with `--ssh-profile` or manage loopback tunnels with `ssh`. Use `httpreq` for webhooks, SSE, WebSockets and OpenAPI/Swagger indexes. See `tools/ssh` and `tools/httpreq` in help.
+HTTP profiles cover AWS, Cloudflare, OCI, Ncloud, GCP, Azure, S3-compatible storage, GitHub, GitLab, Docker, Kubernetes, Telegram, VMware, Synology and the Bitwarden organization API.
+
+Use `--ssh-profile NAME` to save an SSH route for a database, HTTP service, SMB share or broker. For tunnels and streams see `tools/ssh` and `tools/httpreq`.
+
+The `remote` preset includes SSH, HTTP and SMB. Use `--profile remote+sql+mysql+redis+broker` to expose the database and broker tools directly as well.
 
 ### Legacy local SSH/SFTP connection profiles
 

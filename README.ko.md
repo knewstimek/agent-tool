@@ -14,7 +14,7 @@ AI 코딩 에이전트(Claude Code, Cursor, Codex 등)의 내장 도구에는 �
 
 - **탭 들여쓰기 깨짐**: LLM은 공백을 출력하지만, 프로젝트는 탭을 사용. 내장 Edit는 공백을 그대로 써서 들여쓰기 스타일이 망가짐.
 - **인코딩 손상**: EUC-KR, Shift-JIS, GB18030 파일을 편집하면 조용히 UTF-8로 변환되어 레거시 프로젝트가 깨짐.
-- **도구가 너무 분산됨**: Redis CLI, MySQL/SSH 클라이언트를 따로 찾고 설정하는 과정은 번거롭고 오류가 잦음. agent-tool은 43개 도구를 한 바이너리로 통합하고 compact 프로필과 고정 toolbox gateway로 필요할 때 호출함.
+- **도구가 너무 분산됨**: Redis CLI, MySQL/SSH 클라이언트를 따로 찾고 설정하는 과정은 번거롭고 오류가 잦음. agent-tool은 `toolbox`를 포함한 도구 46개를 한 바이너리로 통합하고 compact 프로필과 고정 toolbox gateway로 필요할 때 호출함.
 - **리버스 엔지니어링 지원 부재**: 내장 도구로는 바이너리 디스어셈블, PE/ELF 헤더 분석, 함수 경계 탐지, 크로스 레퍼런스 검색이 불가능. agent-tool은 정적 바이너리 분석(디스어셈블리, PDB/DWARF 타입을 적용한 C 디컴파일, xref, 함수 탐지), DAP 디버거, CheatEngine 스타일 메모리 도구를 포함 -- 에이전트에게 완전한 리버스 엔지니어링 능력을 부여.
 - **네트워크 검열**: 일부 국가에서 정부 수준의 웹 필터링으로 `curl`/`wget` 요청이 차단됨. agent-tool은 ECH (Encrypted Client Hello)와 DoH (DNS over HTTPS)를 기본 활성화하여 이런 제한을 우회.
 
@@ -34,7 +34,7 @@ tool_operation="execute")`로 한 operation에 필요한 필드와 required 목�
 호출할 수 있습니다. 이 gateway는 동적 도구 목록 갱신에 의존하지 않아 Codex 같은
 고정 binding 클라이언트에서도 동작합니다. describe가 반환한 tool/version 기반
 `schema_handle`을 다음 describe에 전달하면 스키마가 그대로일 때 짧은 확인만 반환합니다.
-SSH 실행, MySQL 쿼리, 파일 복사, Windows 스크린샷/클립보드 이미지, 정적 분석의
+SSH 명령·터널, HTTP 요청·스트림, MySQL 쿼리, 파일 복사, Windows 스크린샷/클립보드 이미지, 정적 분석의
 주요 operation은 compact 스키마를 지원합니다. 또는
 `--profile core-lite|coding|remote|analysis|full`로 시작할 수 있습니다.
 
@@ -46,13 +46,16 @@ SSH 실행, MySQL 쿼리, 파일 복사, Windows 스크린샷/클립보드 이�
 
 | 도구 | 설명 | 상태 |
 |------|------|------|
+| **Toolbox** | 현재 프로필에 없는 도구를 검색하고 호출합니다. 작업 상태와 저장된 출력을 조회할 수 있습니다. | ✅ |
 | **Calc** | 주소와 오프셋을 정수로 계산해 16진수와 10진수로 표시합니다. 사용법은 `agent_tool_help(topic="tools/calc")`에서 확인하세요. | ✅ |
 | **Edit** | 스마트 들여쓰기 + 인코딩 보존 문자열 치환 (dry_run 지원) | ✅ |
+| **MultiEdit** | 한 파일에 여러 편집을 순서대로 적용합니다. 하나라도 실패하면 원본을 유지합니다. | ✅ |
 | **Read** | 인코딩 인식 줄번호 읽기. 기본 400줄/32K자, 명시적 truncation과 정확한 `next_offset`, 초장문 행 안전 처리, 선택적 SHA-256, 이미지 ImageContent | ✅ |
 | **Write** | 인코딩 인식 파일 생성/덮어쓰기 | ✅ |
 | **Grep** | 기본 32K 예산, 파일별 compact 묶음 출력, 상대경로, `.gitignore`/`.ignore`/생성 디렉터리 제외, 바이너리 감지, 중복 없는 결정적 `next_cursor` 페이징 | ✅ |
 | **Glob** | 정렬·제한된 `**` 검색. 상대경로, `.gitignore`/`.ignore`/생성 디렉터리 제외, 명시적 `has_more`, 결정적 cursor 페이징 | ✅ |
 | **ListDir** | 출력 제한·페이징 디렉토리 목록. max_entries + continuation cursor, 디렉토리/파일 필터, 이름 glob 필터, counts-only, flat/tree 지원 | ✅ |
+| **DirectoryAlias** | 세션에서 사용할 로컬 디렉터리와 SSH·SFTP 경로의 별칭을 등록합니다. | ✅ |
 | **Diff** | 두 파일 비교 (unified diff 출력, 인코딩 인식). 줄바꿈이나 끝 개행만 다른 경우 빈 diff 대신 그 사실을 명시 | ✅ |
 | **Patch** | unified diff 패치 적용 (dry_run 지원). 줄마다 자기 줄바꿈을 유지하므로 CRLF/LF 혼합 파일이 재작성되지 않음 | ✅ |
 | **Checksum** | 파일 해시 계산 (md5, sha1, sha256) | ✅ |
@@ -63,20 +66,24 @@ SSH 실행, MySQL 쿼리, 파일 복사, Windows 스크린샷/클립보드 이�
 | **ProcList** | 프로세스 목록 — PID, 이름, 커맨드라인, 메모리. 민감 인자 자동 마스킹. 이름/포트 필터 | ✅ |
 | **ProcKill** | PID/포트로 프로세스 종료/일시정지/재개. 트리 킬, 시그널 선택(kill/term/hup/int/stop/cont), 좀비 처리(Linux), dry_run | ✅ |
 | **ProcExec** | 에이전트를 붙잡지 않는 프로세스 실행. `yield_after_sec` 안에 안 끝나면 `job_id` 반환(wait/status/tail/cancel/list, 프로세스 트리 종료), 출력을 계속 수집하는 백그라운드 job, 일시정지 상태 시작, 수명 타임아웃·환경변수, 안전한 반복 진단 압축과 만료형 raw 출력 조회 | ✅ |
-| **SSH** | 기본 32K head+tail 캡처, 원본 바이트 수, 비정상 종료 오류 의미론, 백그라운드 작업(start/wait/status/tail/cancel, `toolbox operation=job`에서도 조회), 비영어 Windows에서도 UTF-8 `powershell_script` 출력. 인증 인식 풀링, 호스트 키 검증, ProxyJump, IPv6 | ✅ |
+| **ProfileSearch** | 이름·별칭·설명·태그로 연결 프로필을 검색합니다. 인증 정보는 반환하지 않습니다. | ✅ |
+| **SSH** | 기본 32K head+tail 캡처, 원본 바이트 수, 비정상 종료 오류 의미론, 백그라운드 작업(start/wait/status/tail/cancel, `toolbox operation=job`에서도 조회), 비영어 Windows에서도 UTF-8 `powershell_script` 출력. 인증 인식 풀링, 호스트 키 검증, ProxyJump, IPv6. 로컬·리버스 터널과 목적지를 제한한 SOCKS5 터널을 관리합니다. | ✅ |
 | **SSHKey** | 로컬 개인키를 PuTTY PPK v3, 전통 PEM, 최신 OpenSSH, PKCS#8 사이에서 변환. 입력 자동 감지, 암호화 PPK/OpenSSH 출력, 0600 저장을 지원하며 키 본문은 반환하지 않음 | ✅ |
 | **SFTP** | SSH 경유 파일 전송 및 원격 파일시스템 관리. 업로드, 다운로드, ls, stat, mkdir, rm, chmod, rename. 비동기 전송(upload_async/download_async + status/cancel). SSH 세션 풀 재사용. 최대 2GB | ✅ |
+| **SMB** | SMB 프로필로 공유 폴더 목록을 조회하고 32 KiB 이하의 UTF-8 파일을 읽고 씁니다. | ✅ |
 | **Bash** | 영속 셸 세션 — 작업 디렉토리·환경변수 상태 유지, 안전한 반복 진단 압축과 만료형 raw 출력 조회. 세션 풀링 (최대 5개, 유휴 타임아웃 30분). Unix: bash/sh, Windows: PowerShell/git-bash/cmd | ✅ |
 | **Download** | URL에서 파일 다운로드. ECH + DoH 기본 활성. SSRF 차단. HTTP/SOCKS5 프록시. 원자적 파일 저장. 최대 2GB | ✅ |
-| **HTTPReq** | HTTP 요청 실행 (GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS). 커스텀 헤더, 본문, 프록시 지원. API 테스트용. SSRF 차단 | ✅ |
+| **HTTPReq** | HTTP·WebDAV 요청, 인증된 웹훅 수신, SSE 구독, WebSocket 송수신, OpenAPI 3·Swagger 2 명세 검색을 지원합니다. | ✅ |
 | **Query** | JSON/YAML/TOML 파일에서 점 표기법 경로로 값 하나만 조회 (예: `dependencies.react`, `services.web.ports[0]`, `users[*].email`). 형식은 확장자 또는 `format`으로 지정. 큰 설정 파일의 토큰 절약 | ✅ |
 | **Copy** | 파일/디렉토리 복사. 원자적 쓰기 + 권한 보존. 재귀 디렉토리 복사. Windows 잠긴 파일 폴백 (실행 중인 exe/DLL 이름 변경 후 교체). dry_run 미리보기 | ✅ |
 | **Mkdir** | 디렉토리 생성. 8진수 권한 모드 지정 가능 (예: 0755). 기본 재귀 생성 (mkdir -p). dry_run 미리보기 | ✅ |
 | **MultiRead** | 최대 50개 파일, 호출 전체 32K 예산, 파일별 기본 200줄, 초장문 행 안전 처리, 파일별/전체 continuation 메타데이터. 해시는 opt-in | ✅ |
 | **RegexReplace** | 파일/디렉토리 전체 정규식 찾기-바꾸기. 인코딩과 줄바꿈 보존, 캡처 그룹 ($1, $2) 지원. 바이너리 파일 자동 제외. dry_run 미리보기 | ✅ |
 | **NetCheck** | 네트워크 진단: `external_ip`(공인 IPv4/IPv6, 제공자 자동 fallback), `dns`(A/AAAA/MX/CNAME/TXT/NS/SOA, DoH 또는 시스템 리졸버), `tls`(인증서 주체·발급자·만료일·SAN·TLS 버전·암호 스위트), `port`(TCP 포트 OPEN/CLOSED와 응답 시간) | ✅ |
+| **SQL** | 저장한 프로필로 PostgreSQL·SQL Server·Oracle SQL 또는 MongoDB Extended JSON 명령을 실행합니다. | ✅ |
 | **MySQL** | MySQL/MariaDB SQL 쿼리 실행. SELECT 결과의 행·열·셀·전체 출력 제한을 각각 설정 가능하고 DML은 영향 행 수 반환. 페이징은 SQL LIMIT/OFFSET 사용 | ✅ |
-| **Redis** | Redis 명령 실행. 타입별 포맷 출력. TLS 지원. 위험 명령(FLUSHALL, SHUTDOWN 등) 차단 | ✅ |
+| **Broker** | MQTT 5·RabbitMQ(AMQP 0-9-1)·Kafka 메시지를 읽고 발행합니다. 큐 상태와 파티션 오프셋도 조회할 수 있습니다. | ✅ |
+| **Redis** | Redis 프로필이나 직접 연결로 명령을 실행합니다. ACL 사용자와 TLS를 지원하며 FLUSHALL·SHUTDOWN 등은 차단합니다. | ✅ |
 | **SLOC** | 언어별 소스 코드 라인 수 집계. 70+ 언어 감지, 파일/언어별 분류, 빈 줄 통계, max_depth 제어 | ✅ |
 | **Debug** | DAP(Debug Adapter Protocol) 기반 인터랙티브 디버거. 변수값·전체 출력 제한과 variables/completions/modules/loaded_sources 페이징 지원. dlv(Go), debugpy(Python), codelldb(C/C++/Rust) 테스트 완료. 모든 DAP 호환 어댑터 사용 가능. Stdio/TCP 모드. 참고: vsdbg(Microsoft)는 VS Code 라이센스 필수로 단독 사용 불가 — codelldb 또는 netcoredbg를 대안으로 사용 | ✅ |
 | **Analyze** | PE/ELF/Mach-O 정적 바이너리 분석·리버스 엔지니어링. x86/x64 PE·ELF 함수를 C로 디컴파일하며 일치하는 PDB, 내장 DWARF, IL2CPP 메타데이터의 이름과 타입을 적용([상세](#디컴파일)). x86/x64/ARM/ARM64 디스어셈블과 x86 다중 구간 필터링(도움말 `analyze/disassemble`), 상수를 추적하거나 조건에 맞는 함수에서 지정한 명령어를 보여주는 검색(도움말 `analyze/instruction_search`), 함수 인자와 그것으로 읽은 필드가 어디에 쓰이고 호출·전달·반환되는지와 크래시 주소에서 레지스터 값의 출처를 보여주는 데이터 흐름 검색, ret, 간접 jmp/call, 시스템 호출로 끝나는 명령어열(다른 명령어 중간에서 시작하는 것 포함)과 그 레지스터·메모리·스택 효과 검색 및 반환 주소 목록 같은 주소 목록 해석(실행 중 모듈의 로드 주소 기준도 가능), 주소·문자열·구조체 필드 xref, 함수 경계와 호출 그래프, RTTI·vtable·포인터·구조체 레이아웃, 헤더 파싱, imphash, Rich 헤더, DWARF, 문자열 정규식 필터, 전역 또는 프로젝트 폴더에 저장하는 버전별 분석 프로젝트(도움말 `analyze/project`), 다국어 문자열과 PE 리소스 번역 비교, 자료형별 PE 일괄 읽기, PE·CLR 메타데이터 비교, 범위 지정 바이트 정규식과 파생 열·통계·결합, 선택적 저장과 CSV·JSONL 내보내기(도움말 `analyze/calculations,result_options,result_store`), hexdump, 패턴 검색, 엔트로피, 오버레이 탐지, 바이너리 diff, 영구 사용자 주석. `strings`·`entropy`·`bin_diff`만 `max_file_size_mb` 제한 적용 | ✅ |
@@ -84,7 +91,7 @@ SSH 실행, MySQL 쿼리, 파일 복사, Windows 스크린샷/클립보드 이�
 | **Wintool** | Windows GUI 자동화 -- 창/자식 컨트롤 검색/열거, 스크린샷 캡처(ImageContent PNG), 클립보드 이미지 읽기, 텍스트 읽기/쓰기, 클릭, 타이핑, 원시 메시지 전송, 표시/숨기기/최소화/최대화, 이동/크기 변경, 닫기, 포커스. screenshot/clipboard 기본 ImageContent 반환 (save_path 옵션으로 파일 저장). AI 에이전트가 GUI 앱을 "보고" 조작할 수 있게 함. Windows 전용 | ✅ |
 | **CodeGraph** | C/C++·Python·Go·C#·Rust·Java용 시맨틱 코드 그래프. 심볼 정의, 호출자/피호출자, 호출 트리, 클래스 메서드와 상속, importer, 미사용 심볼을 단일 프로젝트나 multi-root workspace에서 조회. overload, virtual/interface dispatch, alias, 전이 include 해석. 완전 내장형이라 컴파일러·언어 서버·외부 바이너리 불필요 | ✅ |
 | **SetConfig** | 런타임 설정 변경 (인코딩, 파일 크기 제한, symlink, workspace 등) | ✅ |
-| **Help** | 에이전트용 내장 사용법 안내. 분량이 큰 `tools`·`analyze`는 목차를 돌려주고 섹션 단위(`analyze/decompile`)로 조회 | ✅ |
+| **agent_tool_help** | 에이전트용 내장 사용법 안내. 분량이 큰 `tools`·`analyze`는 목차를 돌려주고 섹션 단위(`analyze/decompile`)로 조회 | ✅ |
 
 분석 결과를 재사용하려면 `analyze`에 `output_format="json"`을 지정합니다. 페이지 조회, 함수 선택 및 VA/RVA 필드는 `agent_tool_help`의 `analyze/results`를 참고하세요.
 
@@ -298,7 +305,7 @@ agent-tool uninstall opencode
 | 수준 | 플래그 | 자동 승인 도구 |
 |------|--------|----------------|
 | Full (기본) | _(없음)_ | 모든 도구 (`mcp__agent-tool__*` 와일드카드) |
-| Safe | `--safe-approve` | 29개 로컬 전용 도구 (read, edit, write, grep, glob 등) — SSH, HTTP, DB, bash, 프로세스 제어 제외 |
+| Safe | `--safe-approve` | 24개 로컬 도구 (read, edit, write, grep, glob 등) — SSH, HTTP, DB, bash, 프로세스 제어 제외 |
 | None | `--no-auto-approve` | 없음 — 모든 호출에 수동 승인 필요 |
 
 승인 수준과 스키마 프로필은 별개입니다. 전체 네임스페이스를 승인해도 서버는
@@ -427,9 +434,13 @@ SFTP 비동기 전송의 조회·취소는 시작한 MCP 세션에서만 가능�
 
 ### 암호화 접속 프로필
 
-SSH·SFTP, MySQL, Redis, `sql`(PostgreSQL·SQL Server·Oracle·MongoDB), `smb`, `broker`(MQTT·AMQP·Kafka), `httpreq`(API·클라우드·Git·컨테이너·S3·OAuth·Telegram·VMware·Synology·Bitwarden·WebDAV) 프로필은 보관소에 등록하고 `profile_search`로 찾을 수 있습니다. 설정과 리비전 관리 방법은 `agent_tool_help(topic="tools/credential_vault")`를 참고하세요.
+`agent-tool vault put KIND NAME`으로 등록한 프로필을 `profile_search`로 찾고, 이름을 `connection_profile`에 전달합니다. API·OAuth·클라우드·서비스별 인증 방식과 리비전 관리는 `agent_tool_help(topic="tools/credential_vault")`를 참고하세요.
 
-`--ssh-profile`로 경유지를 저장하거나 `ssh`에서 터널을 관리할 수 있습니다. 웹훅·SSE·WebSocket 연결과 OpenAPI/Swagger 명세 검색은 `httpreq`를 사용합니다. 도움말의 `tools/ssh`, `tools/httpreq`를 참고하세요.
+HTTP 프로필로 AWS·Cloudflare·OCI·네이버클라우드·GCP·Azure·S3 호환 스토리지·GitHub·GitLab·Docker·Kubernetes·Telegram·VMware·Synology·Bitwarden 조직 API에 연결할 수 있습니다.
+
+DB·HTTP·SMB·메시지 브로커 프로필에 `--ssh-profile NAME`으로 SSH 경유지를 저장할 수 있습니다. 터널과 스트림 사용법은 도움말의 `tools/ssh`, `tools/httpreq`에서 확인하세요.
+
+`remote` 프로필에는 SSH·HTTP·SMB가 포함됩니다. DB와 메시지 브로커 도구도 직접 호출하려면 `--profile remote+sql+mysql+redis+broker`로 시작하세요.
 
 ### 기존 로컬 SSH/SFTP 접속 프로필
 

@@ -29,7 +29,7 @@ type SSHInput struct {
 	TunnelID    string   `json:"tunnel_id,omitempty" jsonschema:"ID for tunnel_close"`
 	Mode        string   `json:"mode,omitempty" jsonschema:"Tunnel mode local, remote or dynamic (SOCKS5)"`
 	ListenPort  int      `json:"listen_port,omitempty" jsonschema:"Loopback port, 0 selects a free port"`
-	Targets     []string `json:"targets,omitempty" jsonschema:"Allowed host:port destinations, one for local or remote"`
+	Targets     []string `json:"targets,omitempty" jsonschema:"One host:port for local or remote, 1 to 32 allowed destinations for dynamic"`
 	TTL         int      `json:"ttl_sec,omitempty" jsonschema:"Tunnel lifetime in seconds, default 1800, max 86400"`
 	RemoteRoot  string   `json:"remote_root,omitempty" jsonschema:"Absolute remote working directory or @name/subpath (directory_alias); saved in returned connection_id and shared by SSH/SFTP"`
 	RemoteShell string   `json:"remote_shell,omitempty" jsonschema:"SSH default shell for remote_root: posix, cmd, powershell. Default: cmd for Windows drive roots, posix otherwise"`
@@ -39,9 +39,9 @@ type SSHInput struct {
 	TimeoutSecInt int `json:"-"`
 	JumpPortInt   int `json:"-"`
 
-	Host             string      `json:"host,omitempty" jsonschema:"SSH server hostname or IP address (IPv4 or IPv6). Required for execute/start/disconnect; omit for status/tail/cancel"`
+	Host             string      `json:"host,omitempty" jsonschema:"SSH hostname or IP for direct connections. Omit with connection_profile or connection_id."`
 	Port             interface{} `json:"port,omitempty" jsonschema:"SSH port number. Default: 22"`
-	User             string      `json:"user,omitempty" jsonschema:"SSH username. Required for execute/start/disconnect; omit for status/tail/cancel"`
+	User             string      `json:"user,omitempty" jsonschema:"SSH username for direct connections. Omit with connection_profile or connection_id."`
 	Password         string      `json:"password,omitempty" jsonschema:"Password for authentication"`
 	KeyFile          string      `json:"key_file,omitempty" jsonschema:"Path to SSH private key file (e.g. ~/.ssh/id_rsa)"`
 	Passphrase       string      `json:"passphrase,omitempty" jsonschema:"Passphrase for encrypted private key"`
@@ -55,7 +55,7 @@ type SSHInput struct {
 	TailLines        int         `json:"tail_lines,omitempty" jsonschema:"Lines returned by operation=tail. Default: 50, Max: 1000"`
 	Disconnect       interface{} `json:"disconnect,omitempty" jsonschema:"Close this MCP session's pooled SSH connection for the target (no command needed) (default false)"`
 	HostKeyCheck     string      `json:"host_key_check,omitempty" jsonschema:"Host key verification: strict (requires known_hosts), tofu (trust on first use, default), none (insecure)"`
-	TimeoutSec       interface{} `json:"timeout_sec,omitempty" jsonschema:"Command execution timeout in seconds. Default: 30, Max: 300"`
+	TimeoutSec       interface{} `json:"timeout_sec,omitempty" jsonschema:"Command timeout in seconds (default 30) or tunnel opening limit. Max 300."`
 	MaxOutputChars   int         `json:"max_output_chars,omitempty" jsonschema:"Maximum combined stdout/stderr bytes retained. Default: 32768, Max: 131072. Head and tail are preserved"`
 	OutputMode       string      `json:"output_mode,omitempty" jsonschema:"Retained portion for large output: head_tail (default), head, or tail"`
 
@@ -69,7 +69,7 @@ type SSHInput struct {
 	JumpKeyFile    string      `json:"jump_key_file,omitempty" jsonschema:"Jump host SSH private key file. Default: same as key_file"`
 	JumpPassphrase string      `json:"jump_passphrase,omitempty" jsonschema:"Jump host key passphrase. Default: same as passphrase"`
 
-	ConnectionProfile string      `json:"connection_profile,omitempty" jsonschema:"Named local connection; find names with profile_search. Replaces repeated host/user/key fields."`
+	ConnectionProfile string      `json:"connection_profile,omitempty" jsonschema:"Profile name from profile_search. Required for tunnel_open with strict or tofu host verification."`
 	ConnectionID      string      `json:"connection_id,omitempty" jsonschema:"Opaque session-local connection handle returned by an earlier SSH/SFTP call"`
 	Quiet             bool        `json:"quiet,omitempty" jsonschema:"Suppress connection/session banners (default false)"`
 	EchoCommand       interface{} `json:"echo_command,omitempty" jsonschema:"Echo the original remote command in normal output (default false)"`
@@ -345,7 +345,7 @@ func textOf(r *mcp.CallToolResult) string {
 func Register(server *mcp.Server) {
 	common.SafeAddYieldingTool(server, &mcp.Tool{
 		Name:        "ssh",
-		Description: `Execute remote commands or manage SSH tunnels (see tools/ssh). Prefer connection_profile or reuse connection_id. remote_root persists with that ID for SSH/SFTP. Windows CMD with remote_root requires PowerShell. For long commands use start, then wait/status/tail/cancel with job_id.`,
+		Description: `Run commands or manage local, reverse and SOCKS5 tunnels. See tools/ssh. Reuse connection_id for commands. remote_root persists with that ID for SSH/SFTP. Windows CMD with remote_root requires PowerShell. For long commands use start, then wait/status/tail/cancel with job_id.`,
 	}, Handle)
 }
 

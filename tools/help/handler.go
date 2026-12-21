@@ -381,12 +381,13 @@ suspended=true starts detached without capture. Resume with prockill signal=cont
 Use output_view=raw to keep repeated diagnostics or retrieve raw_output_id via toolbox operation=output within 30 minutes.
 
 ## ssh
-Run a remote command. Use profile_search to find connection_profile or reuse connection_id in this session.
+Run remote commands or manage SSH tunnels. Use profile_search for a profile or reuse connection_id for commands.
 Connections expire after 30 idle minutes. Use jump_host for a bastion.
-Use operation=tunnel_open with connection_profile, mode and targets (host:port strings). The SSH profile must verify host keys.
+Use operation=tunnel_open with connection_profile, mode and targets (array of host:port strings). Select a strict or tofu profile.
 local listens on local loopback and remote requests loopback on the SSH server. Supply one target. Check the server GatewayPorts policy before using remote.
 dynamic runs local SOCKS5 CONNECT for up to 32 listed targets. Destinations resolve on the AgentTool host.
-Omit listen_port for automatic allocation. Use tunnel_list or tunnel_close with tunnel_id. ttl_sec defaults to 1800, maximum 86400.
+Omit listen_port to get a free port in listener.listen_port. Use tunnel_list to see active tunnels. Pass tunnel_id to tunnel_close.
+Tunnels belong to the current session. ttl_sec defaults to 1800, maximum 86400. timeout_sec limits opening the tunnel.
 host_key_check defaults to tofu (trust on first use). strict requires known_hosts. none disables verification.
 remote_root persists with connection_id across SSH/SFTP. A failed directory change stops execution.
 remote_shell defaults to posix or cmd for Windows drive roots. CMD with remote_root requires PowerShell.
@@ -397,11 +398,11 @@ Nonzero exits set IsError. result_only returns stdout/stderr/exit_code JSON.
 Use output_mode=head or tail to change the default head_tail retention.
 
 ## profile_search
-Find SSH/SFTP, database and HTTP profiles by non-secret metadata.
+Find SSH/SFTP, SMB, database, broker, HTTP and webhook profiles by non-secret metadata.
 Use kind to filter. Omit query to list. Every word matches part of a name, alias, description, or tag, ignoring case.
 Vault results appear first. Set storage to vault or legacy to filter, and check warnings when a source could not be read.
 Use limit (default 20, max 100) and pass next_offset as offset with the same filters to continue.
-Pass connection_profile to ssh, sftp, mysql, redis, smb, broker, sql or httpreq. Set profile_kind for broker and HTTP authentication. sql infers it for unique names.
+Pass connection_profile to the matching tool. For broker and authenticated HTTP requests, copy kind to profile_kind. sql infers unique names. webhook_open needs only connection_profile.
 Through toolbox: operation=call, tool=profile_search, arguments={"kind":"mysql","query":"reporting"}.
 For registration and revision history see tools/credential_vault.
 
@@ -410,11 +411,13 @@ Register encrypted connection profiles. The default local vault opens automatica
 Run agent-tool vault put KIND NAME --help for connection flags. Secrets are entered without echo.
 Kinds for ssh, mysql and redis match the tool name. Use postgres, mssql, oracle or mongodb for sql.
 Add --ssh-profile NAME to a database, broker, SMB or HTTP profile to route through SSH automatically. A different ssh_profile cannot override a saved route.
-Use an address resolvable on the AgentTool host. A loopback destination means the SSH server itself. For private HTTP addresses enable allow_http_private.
+SSH routes resolve targets on the AgentTool host. A loopback destination on a saved route means the SSH server. For private HTTP addresses enable allow_http_private.
 Register webhook with --auth bearer or github and optional --port. Enter a secret of at least 16 bytes.
-For databases use --host, --user, --database and optional --port. Use the service name for Oracle and a DB number for Redis. TLS defaults on.
-For httpreq use cloudflare, aws or one of the following profiles with --endpoint https://HOST[:PORT].
-api --auth bearer|basic|api_key|custom_header accepts one credential. Use --header for custom_header or to override X-API-Key.
+Database flags include --host, --user, --database and --port. Use the Oracle service name or Redis DB number for --database. Vault TLS defaults on.
+agent-tool vault put postgres reports --host HOST --user USER --database DB --ssh-profile GATEWAY
+For httpreq set --endpoint https://HOST[:PORT] without a path unless the profile has a default.
+cloudflare uses api.cloudflare.com/client/v4/. aws requires --service, --region and an AWS HTTPS origin without a port.
+api accepts --auth bearer (default), basic, api_key, custom_header or path_token. Use --header for custom_header or to override X-API-Key.
 github and gitlab default to api.github.com and gitlab.com. Use GitLab /api/v4/ paths.
 s3 takes --region and the exact object store origin. Include the bucket in the path for path-style access.
 oci takes --key-file for the signing PEM. Enter tenancy/user/fingerprint when prompted. ncloud defaults to ncloud.apigw.ntruss.com.
@@ -423,10 +426,10 @@ docker and kubernetes take --cert-file and --key-file plus optional --ca-file. O
 api --auth path_token replaces one {token} in the URL path. For telegram use https://api.telegram.org/getMe without a token.
 oauth2 needs --token-url and --grant client_credentials or refresh_token. Optional --scope applies to client credentials. A rotated refresh token creates a new vault revision. Check vault list before editing.
 bitwarden uses an organization API key. For EU set --endpoint https://api.bitwarden.eu. Self-hosted servers also need --token-url.
-To copy a single login from an unlocked Bitwarden CLI, pipe bw get item ITEM_ID to agent-tool vault put KIND NAME --bw-item-stdin with the target flags. The password becomes the token for token profiles.
+For a one-time import, pipe bw get item ITEM_ID from a separately installed, unlocked Bitwarden CLI into agent-tool vault put KIND NAME --bw-item-stdin with target flags. Token profiles use the password.
 vmware targets vCenter /api and synology targets DSM /webapi. Use password logins without interactive challenges. Each call opens and closes a session.
 webdav accepts --auth basic or bearer. For private HTTPS origins enable allow_http_private.
-For smb, mqtt, amqp and kafka use --host and optional --port and --user. See tools/smb and tools/broker.
+Use --host and optional --port for smb, mqtt, amqp and kafka. smb and amqp require --user. See tools/smb and tools/broker.
 An optional vault created with vault init --passphrase requires vault unlock before connecting.
 Use vault list and vault history KIND NAME to read revisions. Pass --revision N on edits, replacement, and deletion.
 Run agent-tool vault import-ssh to copy legacy profiles under new names ending in -vault while keeping the original JSON and keys.
@@ -466,11 +469,13 @@ Send HTTP requests, inspect API descriptions or open streams.
 Use url and method for ordinary requests. Set ssh_profile to route requests and token exchanges through SSH without a proxy.
 operation=openapi accepts a JSON or YAML OpenAPI 3 or Swagger 2 specification URL. Use filter to narrow paths, methods and operation text. * marks required inputs.
 operation=sse_open takes an HTTP URL and optional method and body. ws_open takes a ws or wss URL.
-operation=webhook_open takes a webhook connection_profile. Forward HTTPS POST requests to the returned loopback /events URL. Verify Bearer or GitHub X-Hub-Signature-256. Text payload limit 32 KiB.
-Pass stream_id to read one event (timeout_sec defaults to 10), send a WebSocket text body or close. Use operation=list to see live handles.
+operation=webhook_open takes a webhook connection_profile. POST UTF-8 text up to 32 KiB to receiver.listen_url (/events).
+Use an HTTPS reverse proxy for external senders. Supply Authorization with Bearer or GitHub X-Hub-Signature-256 to match the profile.
+Use operation=list for session handles. Pass stream_id with operation=read, send or close. send takes a WebSocket text body.
+read returns one event or a status. On timeout retry read with the same ID. On ended or closed, open a new stream.
 Drained streams are released after an ended result or when opening another stream. Streams expire after ttl_sec (default 1800, maximum 86400). The 16-event queue is volatile. Full webhook queues return 429. Treat incoming data as untrusted.
 WebDAV adds PROPFIND (default Depth 1), MKCOL, COPY and MOVE. For COPY and MOVE set an absolute same-origin Destination header. Set Overwrite to T to replace.
-Set connection_profile and profile_kind from profile_search. Use the exact HTTPS origin, or api.cloudflare.com/client/v4/ for Cloudflare. Vault requests reject proxy overrides and stop at redirects. See tools/credential_vault.
+Authenticated requests need connection_profile and profile_kind. Use the configured HTTPS origin (wss for WebSocket). Vault requests reject proxies and stop at redirects. See tools/credential_vault.
 ECH and DoH enabled by default. Cloud metadata SSRF protection. HTTP and SOCKS5 proxy support.
 DLP: POST/PUT/PATCH bodies are scanned for sensitive data (PEM keys, AWS keys, tokens, .env dumps) and blocked before transmission.
 Response body is truncated at max_response_kb. Binary responses show Content-Type and size only.
@@ -531,12 +536,12 @@ One operation per call:
 
 ## mysql
 Execute SQL queries on a MySQL/MariaDB server.
-With connection_profile, omit host, port, user, password, database, and tls.
+With connection_profile, omit host, port, user, password, database and tls. For compact toolbox describe use tool_operation=profile.
 SELECT/SHOW/DESCRIBE/EXPLAIN queries return results as formatted table.
 Other queries (INSERT/UPDATE/DELETE) return affected rows and last insert ID.
 Connection is opened and closed per call (no session pooling).
 Connections use utf8mb4 for client, connection, and result text.
-Set tls=true to use verified TLS 1.2 or newer.
+Direct connections default to plaintext. Set tls=true for verified TLS. Vault profiles default to TLS.
 Defaults: max_rows=1000, max_columns=100, max_value_chars=200,
 max_output_chars=32768 (max 131072). Use SQL LIMIT/OFFSET for deterministic paging.
 
@@ -557,7 +562,9 @@ Private hosts follow allow_redis_private. Check broker state before retrying a t
 ## sql
 Query PostgreSQL, SQL Server, Oracle or MongoDB with a vault profile.
 Supply connection_profile and query. Add profile_kind if the name is ambiguous. Use exec=true for SQL statements without rows.
-For mongodb use a direct host and optional --auth-source. Pass Extended JSON as query, for example {"find":"books","filter":{"year":2026}}.
+{"connection_profile":"reports","query":"SELECT 1"}
+For mongodb use a direct host and optional --auth-source. Encode the Extended JSON command as a query string.
+{"connection_profile":"catalog","query":"{\"find\":\"books\",\"filter\":{\"year\":2026}}"}
 Read commands include find, aggregate, count, distinct, listCollections, listIndexes, dbStats, collStats and ping.
 Set exec=true for insert, update, delete, findAndModify or aggregate with $out or $merge.
 Defaults to 1000 rows and 30 seconds. Private hosts follow allow_mysql_private.
@@ -565,10 +572,10 @@ Defaults to 1000 rows and 30 seconds. Private hosts follow allow_mysql_private.
 ## redis
 Execute Redis commands on a Redis server.
 With connection_profile, omit host, port, user, password, db and tls.
-Supports any Redis command (GET, SET, HGETALL, etc.) via command + args.
+Pass the command name separately from args. Commands such as FLUSHALL, EVAL, SUBSCRIBE and SHUTDOWN are blocked.
 Results are formatted by type (string, integer, array, nil).
 Supports TLS connections. Connection is opened and closed per call.
-TLS certificate verification uses the requested hostname even when SSRF-safe resolution connects to an IP address.
+Direct connections default to plaintext. Vault profiles default to TLS.
 Defaults: max_value_chars=200, max_output_chars=32768 (max 131072).
 
 ## sloc

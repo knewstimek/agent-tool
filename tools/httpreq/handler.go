@@ -34,23 +34,23 @@ var allowedMethods = map[string]bool{
 
 type HTTPReqInput struct {
 	Operation string `json:"operation,omitempty" jsonschema:"request (default), openapi, webhook_open, sse_open, ws_open, read, send, list or close"`
-	StreamID  string `json:"stream_id,omitempty" jsonschema:"ID returned by an open operation"`
+	StreamID  string `json:"stream_id,omitempty" jsonschema:"Required for read, send and close. Use list for IDs in this session."`
 	Filter    string `json:"filter,omitempty" jsonschema:"OpenAPI path, method or operation text"`
 	TTL       int    `json:"ttl_sec,omitempty" jsonschema:"Stream lifetime, default 1800, max 86400"`
 
 	SSHProfile        string            `json:"ssh_profile,omitempty" jsonschema:"Optional SSH profile. Defaults to the saved route."`
 	URL               string            `json:"url,omitempty" jsonschema:"Request, stream or API specification URL"`
-	Method            string            `json:"method,omitempty" jsonschema:"Method required for request. Streams and openapi default to GET. WebDAV supports PROPFIND, MKCOL, COPY and MOVE."`
-	Body              string            `json:"body,omitempty" jsonschema:"Request body (string). Typically JSON for API calls"`
-	Headers           map[string]string `json:"headers,omitempty" jsonschema:"Custom HTTP headers (e.g. Authorization, Accept)"`
+	Method            string            `json:"method,omitempty" jsonschema:"Required for request. openapi and sse_open default to GET. ws_open uses GET. WebDAV adds PROPFIND, MKCOL, COPY and MOVE."`
+	Body              string            `json:"body,omitempty" jsonschema:"HTTP request body or WebSocket text for send. Omit for ws_open."`
+	Headers           map[string]string `json:"headers,omitempty" jsonschema:"Custom headers such as Accept. Omit authentication headers managed by the profile."`
 	ContentType       string            `json:"content_type,omitempty" jsonschema:"Content-Type header. Default: application/json"`
-	TimeoutSec        interface{}       `json:"timeout_sec,omitempty" jsonschema:"Request timeout in seconds. Default: 30, Max: 120"`
-	ProxyURL          string            `json:"proxy_url,omitempty" jsonschema:"HTTP or SOCKS5 proxy URL (e.g. http://proxy:8080, socks5://proxy:1080)"`
+	TimeoutSec        interface{}       `json:"timeout_sec,omitempty" jsonschema:"Timeout in seconds. Default 10 for read/send and 30 for requests. Max 120."`
+	ProxyURL          string            `json:"proxy_url,omitempty" jsonschema:"HTTP or SOCKS5 proxy URL. Omit with connection_profile or ssh_profile."`
 	NoDoH             interface{}       `json:"no_doh,omitempty" jsonschema:"Disable DNS over HTTPS (default false)"`
 	NoECH             interface{}       `json:"no_ech,omitempty" jsonschema:"Disable Encrypted Client Hello (default false)"`
 	MaxResponseKB     interface{}       `json:"max_response_kb,omitempty" jsonschema:"Maximum response body size in KB. Default: 32, Max: 128"`
-	ConnectionProfile string            `json:"connection_profile,omitempty" jsonschema:"Encrypted HTTP profile from profile_search."`
-	ProfileKind       string            `json:"profile_kind,omitempty" jsonschema:"Match the vault kind. See tools/credential_vault."`
+	ConnectionProfile string            `json:"connection_profile,omitempty" jsonschema:"Vault profile name. Required for webhook_open."`
+	ProfileKind       string            `json:"profile_kind,omitempty" jsonschema:"Use the kind from profile_search with authenticated requests. Optional for webhook_open."`
 }
 
 type HTTPReqOutput struct {
@@ -345,7 +345,7 @@ func routedDial(dial func(context.Context, string, string) (net.Conn, error), or
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name:        "httpreq",
-		Description: `Send HTTP requests, index OpenAPI specs or manage webhook, SSE and WebSocket streams. See tools/httpreq. Private addresses are blocked by default. For files use download.`,
+		Description: `Send HTTP/WebDAV requests, search OpenAPI or Swagger specs, or open webhooks, SSE and WebSockets. Use stream_id for read, send and close. See tools/httpreq.`,
 	}, Handle)
 }
 

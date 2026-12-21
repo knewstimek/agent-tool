@@ -49,7 +49,7 @@ var dangerousCommands = map[string]bool{
 type RedisInput struct {
 	SSHProfile        string      `json:"ssh_profile,omitempty" jsonschema:"Optional SSH profile. Defaults to the saved route."`
 	Host              string      `json:"host,omitempty" jsonschema:"Redis hostname or IP unless using connection_profile"`
-	ConnectionProfile string      `json:"connection_profile,omitempty" jsonschema:"Redis vault profile. Omit connection fields."`
+	ConnectionProfile string      `json:"connection_profile,omitempty" jsonschema:"Redis vault profile. Omit host, port, user, password, db and tls."`
 	User              string      `json:"user,omitempty" jsonschema:"Redis ACL username"`
 	Port              interface{} `json:"port,omitempty" jsonschema:"Redis port number. Default: 6379"`
 	Password          string      `json:"password,omitempty" jsonschema:"Password for authentication"`
@@ -312,7 +312,7 @@ func sanitizeError(err error, password string) string {
 func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name:        "redis",
-		Description: `Run one Redis command per connection. Pass the command name separately from args.`,
+		Description: `Run one Redis command with connection_profile or direct credentials. Pass the command name separately from args.`,
 	}, Handle)
 }
 

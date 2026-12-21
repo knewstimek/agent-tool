@@ -25,13 +25,13 @@ type SQLInput struct {
 	ProfileKind       string `json:"profile_kind,omitempty" jsonschema:"postgres, mssql, oracle or mongodb. Omit for a unique name."`
 	ConnectionProfile string `json:"connection_profile" jsonschema:"Vault profile name"`
 	Query             string `json:"query" jsonschema:"SQL statement or MongoDB command in Extended JSON"`
-	Exec              bool   `json:"exec,omitempty" jsonschema:"Set true for statements without result rows"`
+	Exec              bool   `json:"exec,omitempty" jsonschema:"Set true for SQL without result rows, MongoDB writes and pipelines with $out or $merge."`
 	MaxRows           int    `json:"max_rows,omitempty" jsonschema:"Default 1000, max 10000"`
 	TimeoutSec        int    `json:"timeout_sec,omitempty" jsonschema:"Default 30, max 120"`
 }
 
 func RegisterSQL(server *mcp.Server) {
-	common.SafeAddTool(server, &mcp.Tool{Name: "sql", Description: "Run SQL with a PostgreSQL, SQL Server or Oracle vault profile. MongoDB accepts JSON commands. Set exec for writes without returned rows."}, handleSQL)
+	common.SafeAddTool(server, &mcp.Tool{Name: "sql", Description: "Run PostgreSQL, SQL Server or Oracle SQL, or MongoDB Extended JSON, with a vault profile. See tools/sql for commands and examples."}, handleSQL)
 }
 
 type fixedDialer struct {

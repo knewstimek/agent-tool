@@ -49,7 +49,7 @@ const (
 func RegisterProfileSearch(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name:        "profile_search",
-		Description: "Find SSH/SFTP, database and API profiles. Encrypted vault profiles appear first. Pass a result's connection_profile to the matching tool.",
+		Description: "Find SSH/SFTP, SMB, database, broker, HTTP and webhook profiles. Pass connection_profile to the matching tool. Use kind as profile_kind where required.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, handleProfileSearch)
 }
