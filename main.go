@@ -220,7 +220,8 @@ Groups: core, file, coding, system, remote, data, analysis, windows. Use agent_t
 	// the server gives its memory back instead.
 	common.StartIdleMemoryRelease(common.IdleReleaseAfter)
 
-	if err := server.Run(context.Background(), &mcp.StdioTransport{}); err != nil {
+	// The SDK's default limit ends the whole session on one large write or edit.
+	if err := server.Run(context.Background(), &mcp.StdioTransport{MaxLineLength: -1}); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -124,6 +124,9 @@ func safeAddTool[In, Out any](s *mcp.Server, t *mcp.Tool, h mcp.ToolHandlerFor[I
 		// Every tool call passes through here, which makes it the one place the
 		// idle watcher can learn the server is still in use.
 		MarkActivity()
+		if ask := rootsInputRequest(req); ask != nil {
+			return ask, nil
+		}
 		ctx = WithToolRequest(ctx, req)
 
 		defer func() {

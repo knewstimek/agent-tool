@@ -28,22 +28,63 @@ func requestWorkspace(ctx context.Context, req *mcp.CallToolRequest) string {
 	if configured := GetWorkspace(); configured != "" {
 		return configured
 	}
-	if req != nil && req.Session != nil {
-		params := req.Session.InitializeParams()
-		if params != nil && params.Capabilities != nil && params.Capabilities.RootsV2 != nil {
-			if result, err := req.Session.ListRoots(ctx, nil); err == nil {
-				for _, root := range result.Roots {
-					if path, err := FileURIPath(root.URI); err == nil && path != "" {
-						return path
-					}
-				}
-			}
+	for _, root := range clientRoots(ctx, req) {
+		if path, err := FileURIPath(root.URI); err == nil && path != "" {
+			return path
 		}
 	}
 	if cwd, err := os.Getwd(); err == nil {
 		return cwd
 	}
 	return "."
+}
+
+const (
+	rootsRequestID = "roots"
+	// From this protocol version on, a server may not send roots/list. It
+	// answers the tool call with an input request instead, and the client
+	// repeats the call with the roots attached.
+	embeddedRootsVersion = "2026-07-28"
+)
+
+func clientRoots(ctx context.Context, req *mcp.CallToolRequest) []*mcp.Root {
+	if attached := attachedRoots(req); attached != nil {
+		return attached.Roots
+	}
+	if !declaresRoots(req) || req.ProtocolVersion() >= embeddedRootsVersion {
+		return nil
+	}
+	result, err := req.Session.ListRoots(ctx, nil)
+	if err != nil {
+		return nil
+	}
+	return result.Roots
+}
+
+func attachedRoots(req *mcp.CallToolRequest) *mcp.ListRootsResult {
+	if req == nil || req.Params == nil {
+		return nil
+	}
+	roots, _ := req.Params.InputResponses[rootsRequestID].(*mcp.ListRootsResult)
+	return roots
+}
+
+func declaresRoots(req *mcp.CallToolRequest) bool {
+	if req == nil || req.Session == nil {
+		return false
+	}
+	capabilities := req.ClientCapabilities()
+	return capabilities != nil && capabilities.RootsV2 != nil
+}
+
+// rootsInputRequest returns the reply that asks the client for its roots, or
+// nil when the call can run now. Send it before the handler starts: the client
+// repeats the whole call, so a handler that already ran would run twice.
+func rootsInputRequest(req *mcp.CallToolRequest) *mcp.CallToolResult {
+	if GetWorkspace() != "" || attachedRoots(req) != nil || !declaresRoots(req) || req.ProtocolVersion() < embeddedRootsVersion {
+		return nil
+	}
+	return &mcp.CallToolResult{InputRequests: mcp.InputRequestMap{rootsRequestID: &mcp.ListRootsParams{}}}
 }
 
 // ResolveRequestPath resolves a local relative path against RequestWorkspace.
