@@ -107,7 +107,7 @@ func opScreenshot(input WintoolInput) (*CallResult, WintoolOutput, error) {
 		},
 	}
 
-	var ppvBits uintptr // receives pointer to pixel data
+	var ppvBits unsafe.Pointer // receives pointer to pixel data
 	hBmp, _, lastErr := procCreateDIBSection.Call(
 		hdcScreen,
 		uintptr(unsafe.Pointer(&bi)),
@@ -141,7 +141,7 @@ func opScreenshot(input WintoolInput) (*CallResult, WintoolOutput, error) {
 
 	// ppvBits points directly to BGRA pixel data (top-down, no flip needed).
 	totalBytes := w * h * 4
-	pixels := unsafe.Slice((*byte)(unsafe.Pointer(ppvBits)), totalBytes)
+	pixels := unsafe.Slice((*byte)(ppvBits), totalBytes)
 
 	// Convert BGRA → RGBA
 	img := image.NewRGBA(image.Rect(0, 0, w, h))

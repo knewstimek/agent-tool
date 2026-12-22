@@ -275,7 +275,10 @@ func opClipboardOnWorker(input WintoolInput) (*CallResult, WintoolOutput, error)
 	}
 
 	// Parse BITMAPINFOHEADER at the start of the DIB data
-	hdr := (*bitmapInfoHeader)(unsafe.Pointer(ptr))
+	// Reading the address through &ptr is safe only because Windows owns this
+	// block and it stays locked; never do this with an address from the Go heap.
+	base := *(*unsafe.Pointer)(unsafe.Pointer(&ptr))
+	hdr := (*bitmapInfoHeader)(base)
 
 	w := int(hdr.Width)
 	h := int(hdr.Height)
@@ -315,12 +318,11 @@ func opClipboardOnWorker(input WintoolInput) (*CallResult, WintoolOutput, error)
 	expectedSize := uintptr(stride * h)
 
 	// Overflow-safe bounds check: use subtraction to prevent uintptr wrap-around bypass
-	pixelPtr := ptr + pixelOffset
 	if pixelOffset > uintptr(globalSize) || expectedSize > uintptr(globalSize)-pixelOffset {
 		return errorResult("DIB pixel data exceeds buffer (offset=%d, need=%d, have=%d)", pixelOffset, expectedSize, globalSize)
 	}
 
-	pixels := unsafe.Slice((*byte)(unsafe.Pointer(pixelPtr)), int(expectedSize))
+	pixels := unsafe.Slice((*byte)(unsafe.Add(base, pixelOffset)), int(expectedSize))
 
 	// Convert to RGBA image
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
