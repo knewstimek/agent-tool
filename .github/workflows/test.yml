@@ -105,11 +105,14 @@ jobs:
       - name: Start an SSH server and an SMB share
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq samba openssh-server
+          sudo apt-get install -yq samba strace openssh-server
           mkdir -p "$RUNNER_TEMP/share"
           printf '[live]\npath = %s\nread only = no\n' "$RUNNER_TEMP/share" | sudo tee -a /etc/samba/smb.conf
           printf '%s\n%s\n' "$AGENT_LIVE_PASSWORD" "$AGENT_LIVE_PASSWORD" | sudo smbpasswd -s -a "$USER"
-          sudo systemctl restart smbd
+          sudo systemctl stop smbd
+          # With slow reads and writes Samba sends an interim response first.
+          sudo strace -f -qq -o /dev/null -e trace=pread64,pwrite64 \
+            -e inject=pread64,pwrite64:delay_enter=50000 smbd -F --no-process-group > /dev/null 2>&1 &
           sudo mkdir -p /run/sshd
           sudo /usr/sbin/sshd -p 2222 -o StrictModes=no -o PasswordAuthentication=no \
             -o "AuthorizedKeysFile=$AGENT_LIVE_AUTHORIZED_KEYS"

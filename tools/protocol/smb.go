@@ -12,7 +12,7 @@ import (
 	"agent-tool/common"
 	"agent-tool/internal/vault"
 	"agent-tool/tools/ssh"
-	"github.com/hirochachacha/go-smb2"
+	"github.com/cloudsoda/go-smb2"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -74,7 +74,7 @@ func handleSMB(ctx context.Context, _ *mcp.CallToolRequest, in SMBInput) (*mcp.C
 	}
 	defer conn.Close()
 	d := smb2.Dialer{Negotiator: smb2.Negotiator{RequireMessageSigning: true}, Initiator: &smb2.NTLMInitiator{User: c.User, Domain: c.Domain, Password: c.Password}}
-	s, err := d.DialContext(ctx, conn)
+	s, err := d.DialConn(ctx, conn, address(c))
 	if err != nil {
 		return complete(ctx, c, "", err)
 	}
