@@ -14,7 +14,7 @@ require (
 	github.com/hirochachacha/go-smb2 v1.1.0
 	github.com/kayrus/putty v1.0.5
 	github.com/knewstimek/gopdb v0.1.3
-	github.com/knewstimek/gosleigh v0.1.19
+	github.com/knewstimek/gosleigh v0.1.20
 	github.com/lib/pq v1.12.3
 	github.com/microsoft/go-mssqldb v1.12.0
 	github.com/miekg/dns v1.1.74
