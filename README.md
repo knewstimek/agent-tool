@@ -446,7 +446,7 @@ connection; creation fails when no owned entry is available for eviction.
 
 Register a profile with `agent-tool vault put KIND NAME`, find it with `profile_search` and pass its name as `connection_profile`. See `agent_tool_help(topic="tools/credential_vault")` for API, OAuth, cloud and service profiles, authentication and revisions.
 
-HTTP profiles cover AWS, Cloudflare, OCI, Ncloud, GCP, Azure, S3-compatible storage, GitHub, GitLab, Docker, Kubernetes, Telegram, VMware, Synology and the Bitwarden organization API.
+HTTP profiles cover AWS, Cloudflare, OCI, Ncloud, GCP, Azure, S3-compatible storage, GitHub, GitLab, Docker, Kubernetes, Telegram, VMware, Synology and the Bitwarden organization API. One OCI or GCP profile can hold the endpoints of several services.
 
 Use `--ssh-profile NAME` to save an SSH route for a database, HTTP service, SMB share or broker. For tunnels and streams see `tools/ssh` and `tools/httpreq`.
 

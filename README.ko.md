@@ -436,7 +436,7 @@ SFTP 비동기 전송의 조회·취소는 시작한 MCP 세션에서만 가능�
 
 `agent-tool vault put KIND NAME`으로 등록한 프로필을 `profile_search`로 찾고, 이름을 `connection_profile`에 전달합니다. API·OAuth·클라우드·서비스별 인증 방식과 리비전 관리는 `agent_tool_help(topic="tools/credential_vault")`를 참고하세요.
 
-HTTP 프로필로 AWS·Cloudflare·OCI·네이버클라우드·GCP·Azure·S3 호환 스토리지·GitHub·GitLab·Docker·Kubernetes·Telegram·VMware·Synology·Bitwarden 조직 API에 연결할 수 있습니다.
+HTTP 프로필로 AWS·Cloudflare·OCI·네이버클라우드·GCP·Azure·S3 호환 스토리지·GitHub·GitLab·Docker·Kubernetes·Telegram·VMware·Synology·Bitwarden 조직 API에 연결할 수 있습니다. OCI와 GCP는 프로필 하나에 여러 서비스의 엔드포인트를 등록할 수 있습니다.
 
 DB·HTTP·SMB·메시지 브로커 프로필에 `--ssh-profile NAME`으로 SSH 경유지를 저장할 수 있습니다. 터널과 스트림 사용법은 도움말의 `tools/ssh`, `tools/httpreq`에서 확인하세요.
 

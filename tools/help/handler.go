@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"agent-tool/common"
+	"agent-tool/internal/vault"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -411,6 +412,7 @@ For registration and revision history see tools/credential_vault.
 ## credential_vault
 Register encrypted connection profiles. The default local vault opens automatically.
 Run agent-tool vault put KIND NAME --help for connection flags. Secrets are entered without echo.
+To register without a terminal prompt, pass JSON with --input FILE or --stdin. See tools/vault_json for the fields of each kind.
 Kinds for ssh, mysql and redis match the tool name. Use postgres, mssql, oracle or mongodb for sql.
 Add --ssh-profile NAME to a database, broker, SMB or HTTP profile to route through SSH automatically. A different ssh_profile cannot override a saved route.
 SSH routes resolve targets on the AgentTool host. A loopback destination on a saved route means the SSH server. For private HTTP addresses enable allow_http_private.
@@ -422,7 +424,9 @@ cloudflare uses api.cloudflare.com/client/v4/. aws requires --service, --region 
 api accepts --auth bearer (default), basic, api_key, custom_header or path_token. Use --header for custom_header or to override X-API-Key.
 github and gitlab default to api.github.com and gitlab.com. Use GitLab /api/v4/ paths.
 s3 takes --region and the exact object store origin. Include the bucket in the path for path-style access.
-oci takes --key-file for the signing PEM. Enter tenancy/user/fingerprint when prompted. ncloud defaults to ncloud.apigw.ntruss.com.
+oci takes --key-file for the signing PEM. Enter tenancy/user/fingerprint when prompted.
+For oci and gcp repeat --endpoint for each service host, such as iaas and identity. Requests go only to registered hosts, so list them in --description. Other kinds take one endpoint per profile.
+ncloud defaults to ncloud.apigw.ntruss.com.
 gcp takes --service-account FILE and optional --scope. azure uses tenant, client ID and secret with optional --scope and defaults to management.azure.com.
 docker and kubernetes take --cert-file and --key-file plus optional --ca-file. Omit both client files for a Kubernetes token.
 api --auth path_token replaces one {token} in the URL path. For telegram use https://api.telegram.org/getMe without a token.
@@ -440,6 +444,12 @@ For an automatic vault, keep the matching profiles.sqlite.key file private. It i
 For an alternate absolute path set AGENT_TOOL_VAULT_FILE for both AgentTool and the unlock terminal.
 Keep aliases, descriptions, and tags free of credentials. Old connections.json files and imported key files still exist on disk.
 
+## vault_json
+JSON fields that agent-tool vault put KIND NAME takes with --input FILE or --stdin.
+` + vault.ImportRules + `
+Protect or delete the JSON file afterwards. It holds the secrets in plain text.
+  agent-tool vault put oci prod --input ids.json --key-file key.pem --endpoint https://iaas.REGION.oraclecloud.com --endpoint https://identity.REGION.oraclecloud.com
+` + vault.ImportFormats() + `
 ## ssh_key
 Generate a local SSH private key or convert one between PPK, PEM, PKCS#8 and OpenSSH.
   ssh_key(operation="generate", output_path="/keys/server", comment="deploy")

@@ -215,10 +215,6 @@ func verifyKey(key cipher.AEAD, check []byte) bool {
 	return err == nil && string(plain) == "agent-tool-vault-v1"
 }
 
-func ValidKind(kind string) bool {
-	return kind == Webhook || kind == SSH || kind == MySQL || kind == Redis || IsProtocol(kind) || IsSQL(kind) || IsHTTP(kind)
-}
-
 func validName(name string) bool {
 	return name != "" && len(name) <= 256 && name == strings.TrimSpace(name) && !strings.ContainsAny(name, "\x00\r\n")
 }

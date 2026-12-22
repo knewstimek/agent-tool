@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -322,6 +323,14 @@ func TestProfileSearchThroughCoreLiteToolbox(t *testing.T) {
 	describe := call("describe", nil)
 	if describe.IsError || !strings.Contains(describe.Content[0].(*mcp.TextContent).Text, `"query"`) {
 		t.Fatalf("profile search schema unavailable: %+v", describe)
+	}
+	for _, kind := range vault.Kinds() {
+		if !regexp.MustCompile(`[ ,]` + kind + `[ ,.]`).MatchString(describe.Content[0].(*mcp.TextContent).Text) {
+			t.Errorf("profile_search does not name the kind %s", kind)
+		}
+	}
+	if result := call("call", map[string]any{"kind": "oracle-cloud"}); !result.IsError || !strings.Contains(result.Content[0].(*mcp.TextContent).Text, ", oci,") {
+		t.Errorf("unknown kind does not list the kinds: %+v", result.Content)
 	}
 	check := func(args map[string]any, names string, total, next int) {
 		t.Helper()

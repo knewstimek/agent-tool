@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -35,8 +36,8 @@ func checkOrigin(req *http.Request, kind string, c vault.Credentials) error {
 	if u.Scheme != "https" || u.User != nil || u.Fragment != "" || u.Host == "" || req.Host != u.Host || u.Opaque != "" {
 		return fmt.Errorf("vault requests require an HTTPS URL without user info or fragment")
 	}
-	if kind != vault.Cloudflare && "https://"+u.Host != c.Endpoint {
-		return fmt.Errorf("request does not match profile origin")
+	if origin := "https://" + u.Host; kind != vault.Cloudflare && !slices.Contains(c.Origins(), origin) {
+		return fmt.Errorf("request does not match profile origin: %s is not registered as an endpoint of this profile; see tools/credential_vault", origin)
 	}
 	return nil
 }

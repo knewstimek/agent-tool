@@ -1,10 +1,7 @@
 package vault
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -60,10 +57,8 @@ var awsLabel = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
 func Decode(kind string, payload []byte) (Credentials, error) {
 	var c Credentials
-	d := json.NewDecoder(bytes.NewReader(payload))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&c); err != nil || d.Decode(new(any)) != io.EOF {
-		return c, fmt.Errorf("invalid credential JSON; check the fields for this profile kind")
+	if err := parseCredentials(payload, &c); err != nil {
+		return c, err
 	}
 	switch kind {
 	case SSH, MySQL:

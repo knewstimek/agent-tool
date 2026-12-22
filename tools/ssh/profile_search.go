@@ -18,7 +18,7 @@ import (
 
 type profileSearchInput struct {
 	Query   string `json:"query,omitempty" jsonschema:"Words to match across profile names, aliases, descriptions, and tags. Omit to list profiles."`
-	Kind    string `json:"kind,omitempty" jsonschema:"Filter by vault kind or sftp. See tools/credential_vault."`
+	Kind    string `json:"kind,omitempty" jsonschema:"Filter by kind: ssh, sftp, mysql, redis, mongodb, postgres, mssql, oracle, smb, mqtt, amqp, kafka, webhook, aws, gcp, azure, oci, ncloud, s3, cloudflare, github, gitlab, docker, kubernetes, api, oauth2, webdav, telegram, vmware, synology or bitwarden."`
 	Storage string `json:"storage,omitempty" jsonschema:"Filter by vault or legacy. By default encrypted vault profiles appear first."`
 	Limit   int    `json:"limit,omitempty" jsonschema:"Maximum results per page, default 20, up to 100."`
 	Offset  int    `json:"offset,omitempty" jsonschema:"Use the previous next_offset with the same query to continue."`
@@ -49,7 +49,7 @@ const (
 func RegisterProfileSearch(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name:        "profile_search",
-		Description: "Find SSH/SFTP, SMB, database, broker, HTTP and webhook profiles. Pass connection_profile to the matching tool. Use kind as profile_kind where required.",
+		Description: "Find SSH/SFTP, SMB, database, broker, webhook and HTTP profiles, including cloud APIs (AWS, GCP, Azure, OCI, Ncloud, Cloudflare). Pass connection_profile to the matching tool. Use kind as profile_kind where required.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, handleProfileSearch)
 }
@@ -67,7 +67,7 @@ func handleProfileSearch(ctx context.Context, _ *mcp.CallToolRequest, input prof
 		kind = vault.SSH
 	}
 	if kind != "" && !vault.ValidKind(kind) {
-		return nil, profileSearchOutput{}, fmt.Errorf("unknown kind; see tools/credential_vault")
+		return nil, profileSearchOutput{}, fmt.Errorf("unknown kind %q; use sftp or one of %s", kind, strings.Join(vault.Kinds(), ", "))
 	}
 	storage := strings.ToLower(strings.TrimSpace(input.Storage))
 	if storage != "" && storage != storageVault && storage != storageLegacy {

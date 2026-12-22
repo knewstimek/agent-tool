@@ -42,6 +42,12 @@ func IsHTTP(k string) bool {
 	return false
 }
 
+// multiOrigin kinds serve each product from its own host under one login.
+func multiOrigin(kind string) bool { return kind == OCI || kind == GCP }
+
+// Origins returns the HTTPS origins that may receive the credentials.
+func (c Credentials) Origins() []string { return strings.Split(c.Endpoint, ",") }
+
 func loadAccount(path string, c *Credentials) error {
 	data, err := readLocalFile(path)
 	if err != nil {
@@ -98,12 +104,23 @@ func validateHTTP(kind string, c *Credentials) error {
 			c.Endpoint = "https://ncloud.apigw.ntruss.com"
 		}
 	}
-	u, err := url.Parse(c.Endpoint)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.TrimSuffix(c.Endpoint, "/") != "https://"+u.Host {
-		return fmt.Errorf("endpoint must be an HTTPS origin without path, query or credentials")
+	origins := c.Origins()
+	if len(origins) > 1 && !multiOrigin(kind) {
+		return fmt.Errorf("%s takes one endpoint; register another profile for each further one", kind)
 	}
-	c.Endpoint = "https://" + u.Host
-	host := u.Hostname()
+	domain := map[string]string{GCP: "googleapis.com", OCI: "oraclecloud.com", NCloud: "ntruss.com"}[kind]
+	for i, origin := range origins {
+		origin = strings.TrimSpace(origin)
+		u, err := url.Parse(origin)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.TrimSuffix(origin, "/") != "https://"+u.Host {
+			return fmt.Errorf("endpoint must be an HTTPS origin such as https://HOST, without path, query or credentials")
+		}
+		if domain != "" && !strings.HasSuffix(u.Hostname(), "."+domain) {
+			return fmt.Errorf("%s endpoints must be hosts under %s", kind, domain)
+		}
+		origins[i] = "https://" + u.Host
+	}
+	c.Endpoint = strings.Join(origins, ",")
 	token := func() error {
 		if c.Token == "" || strings.TrimSpace(c.Token) != c.Token || !httpguts.ValidHeaderFieldValue(c.Token) || len(c.Token) > 32768 {
 			return fmt.Errorf("missing or invalid token")
@@ -155,11 +172,11 @@ func validateHTTP(kind string, c *Credentials) error {
 		}
 	case GCP, OCI:
 		if kind == GCP {
-			if !strings.HasSuffix(host, ".googleapis.com") || c.User == "" || c.Scope == "" {
-				return fmt.Errorf("GCP needs a googleapis.com endpoint, service account and scope")
+			if c.User == "" || c.Scope == "" {
+				return fmt.Errorf("GCP needs a service account email and scope")
 			}
-		} else if !strings.HasSuffix(host, ".oraclecloud.com") || !ociID.MatchString(c.AccessKeyID) {
-			return fmt.Errorf("OCI needs an oraclecloud.com endpoint and tenancy/user/fingerprint")
+		} else if !ociID.MatchString(c.AccessKeyID) {
+			return fmt.Errorf("OCI needs the key ID as tenancy OCID/user OCID/key fingerprint")
 		}
 		_, err := SigningKey(c.PrivateKey)
 		return err
@@ -169,9 +186,6 @@ func validateHTTP(kind string, c *Credentials) error {
 		}
 		if kind == S3 && !awsLabel.MatchString(c.Region) {
 			return fmt.Errorf("invalid signing region")
-		}
-		if kind == NCloud && !strings.HasSuffix(host, ".ntruss.com") {
-			return fmt.Errorf("expected Ncloud ntruss.com gateway")
 		}
 		if kind == Azure {
 			if !tenantID.MatchString(c.Tenant) {

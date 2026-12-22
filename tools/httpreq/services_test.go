@@ -108,6 +108,27 @@ func TestServiceProfiles(t *testing.T) {
 		})
 	}
 }
+
+func TestRequestsReachOnlyRegisteredOrigins(t *testing.T) {
+	c := vault.Credentials{Endpoint: "https://iaas.test.oraclecloud.com,https://identity.test.oraclecloud.com"}
+	for url, ok := range map[string]bool{
+		"https://iaas.test.oraclecloud.com/v1":       true,
+		"https://identity.test.oraclecloud.com/v1":   true,
+		"https://database.test.oraclecloud.com/v1":   false,
+		"https://identity.test.oraclecloud.com:8443": false,
+		"https://test.oraclecloud.com":               false,
+	} {
+		req, err := http.NewRequest("GET", url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = checkOrigin(req, vault.OCI, c)
+		if (err == nil) != ok || err != nil && (!strings.Contains(err.Error(), "https://"+req.URL.Host) || strings.Contains(err.Error(), "iaas")) {
+			t.Errorf("%s: %v", url, err)
+		}
+	}
+}
+
 func TestContainerTLS(t *testing.T) {
 	server := httptest.NewTLSServer(http.NotFoundHandler())
 	defer server.Close()
