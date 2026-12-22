@@ -50,3 +50,17 @@ func TestAutomaticVaultImportAndResolve(t *testing.T) {
 		t.Fatalf("re-import replaced the existing local key: %v", err)
 	}
 }
+
+func TestPutWithoutNameReturnsUsage(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "profiles.sqlite")
+	t.Setenv("AGENT_TOOL_VAULT_FILE", path)
+	for _, flag := range []string{"--help", "-h", "--host"} {
+		err := RunCLI(t.Context(), []string{"put", Postgres, flag})
+		if err == nil || !strings.Contains(err.Error(), "vault put postgres NAME") {
+			t.Errorf("%s: %v", flag, err)
+		}
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("a vault was created: %v", err)
+	}
+}

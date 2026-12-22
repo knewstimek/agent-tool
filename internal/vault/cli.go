@@ -129,6 +129,12 @@ func RunCLI(ctx context.Context, args []string) error {
 		if len(args) < 3 || !ValidKind(args[1]) || !validName(args[2]) {
 			return fmt.Errorf("usage: agent-tool vault %s KIND NAME", command)
 		}
+		// Without NAME, a flag such as --help would become the name and the
+		// command would wait for a password. Only put refuses it, so a profile
+		// already stored under such a name can still be deleted.
+		if command == "put" && strings.HasPrefix(args[2], "-") {
+			return fmt.Errorf("NAME is missing before %s; usage: agent-tool vault put %s NAME [flags], and agent-tool vault put %s NAME --help lists the flags", args[2], args[1], args[1])
+		}
 		profile := Profile{Kind: args[1], Name: args[2]}
 		if command == "history" {
 			if len(args) != 3 {
