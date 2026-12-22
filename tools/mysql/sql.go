@@ -78,7 +78,9 @@ func sqlConnector(ctx context.Context, kind string, c vault.Credentials, ip stri
 		return conn, nil
 	case vault.MSSQL:
 		u.Scheme = "sqlserver"
-		u.RawQuery = url.Values{"database": {c.Database}, "encrypt": {strconv.FormatBool(secure)}, "TrustServerCertificate": {"false"}, "connection timeout": {strconv.Itoa(seconds)}}.Encode()
+		// SQL Server encrypts the login even with TLS off, by default with a
+		// self-signed certificate, so verifying it then would refuse the server.
+		u.RawQuery = url.Values{"database": {c.Database}, "encrypt": {strconv.FormatBool(secure)}, "TrustServerCertificate": {strconv.FormatBool(!secure)}, "connection timeout": {strconv.Itoa(seconds)}}.Encode()
 		conn, err := mssql.NewConnector(u.String())
 		if err != nil {
 			return nil, err

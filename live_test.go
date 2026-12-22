@@ -33,27 +33,32 @@ func TestLiveServers(t *testing.T) {
 	common.SetAllowMySQLPrivate(true)
 	common.SetAllowRedisPrivate(true)
 
-	plain := false
+	put := func(kind, name string, c vault.Credentials, tls bool) {
+		t.Helper()
+		c.Host, c.TLS = "localhost", &tls
+		data, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(dir, "profile.json")
+		if err := os.WriteFile(file, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := vault.RunCLI(t.Context(), []string{"put", kind, name, "--input", file}); err != nil {
+			t.Fatalf("%s profile: %v", kind, err)
+		}
+	}
+	sqlServer := vault.Credentials{Port: 1433, User: "sa", Password: password, Database: "master"}
+	put(vault.MSSQL, "verified", sqlServer, true)
 	for kind, c := range map[string]vault.Credentials{
 		vault.Postgres: {Port: 5432, User: "agent", Password: password, Database: "agent"},
-		vault.MSSQL:    {Port: 1433, User: "sa", Password: password, Database: "master"},
+		vault.MSSQL:    sqlServer,
 		vault.MongoDB:  {Port: 27017, User: "agent", Password: password, Database: "agent", AuthSource: "admin"},
 		vault.AMQP:     {Port: 5672, User: "agent", Password: password, Database: "/"},
 		vault.MQTT:     {Port: 1883, User: "agent", Password: password},
 		vault.Kafka:    {Port: 9092},
 	} {
-		c.Host, c.TLS = "localhost", &plain
-		data, err := json.Marshal(c)
-		if err != nil {
-			t.Fatal(err)
-		}
-		file := filepath.Join(dir, kind+".json")
-		if err := os.WriteFile(file, data, 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err := vault.RunCLI(t.Context(), []string{"put", kind, "live", "--input", file}); err != nil {
-			t.Fatalf("%s profile: %v", kind, err)
-		}
+		put(kind, "live", c, false)
 	}
 
 	peer := fullSession(t)
@@ -121,6 +126,12 @@ func TestLiveServers(t *testing.T) {
 				expect(t, "sql", query("SELECT * FROM live ORDER BY id", false), text, "1234567890.1234", "NULL")
 				if got, ok := try(t, "sql", query("SELECT * FROM missing_table", false)); ok || !strings.Contains(got, "missing_table") {
 					t.Errorf("missing table: ok=%v %s", ok, got)
+				}
+				if db.kind == vault.MSSQL {
+					got, ok := try(t, "sql", args{"profile_kind": db.kind, "connection_profile": "verified", "query": "SELECT 1"})
+					if ok || !strings.Contains(got, "certificate") {
+						t.Errorf("TLS accepted a self-signed certificate: ok=%v %s", ok, got)
+					}
 				}
 			})
 		}
