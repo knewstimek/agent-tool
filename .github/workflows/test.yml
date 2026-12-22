@@ -35,3 +35,64 @@ jobs:
       - name: Check known vulnerabilities
         if: ${{ !cancelled() }}
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  # Client libraries can compile and still fail against a real server.
+  live-servers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Meets the SQL Server password rules. The services block cannot read env,
+      # so it repeats the value.
+      AGENT_LIVE_PASSWORD: ci-${{ github.run_id }}-Aa
+    services:
+      mysql:
+        image: mysql:8.4
+        ports: ["3306:3306"]
+        env:
+          MYSQL_USER: agent
+          MYSQL_PASSWORD: ci-${{ github.run_id }}-Aa
+          MYSQL_DATABASE: agent
+          MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      postgres:
+        image: postgres:17
+        ports: ["5432:5432"]
+        env:
+          POSTGRES_USER: agent
+          POSTGRES_PASSWORD: ci-${{ github.run_id }}-Aa
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        ports: ["1433:1433"]
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: ci-${{ github.run_id }}-Aa
+      mongodb:
+        image: mongo:8
+        ports: ["27017:27017"]
+        env:
+          MONGO_INITDB_ROOT_USERNAME: agent
+          MONGO_INITDB_ROOT_PASSWORD: ci-${{ github.run_id }}-Aa
+      redis:
+        image: redis:8
+        ports: ["6379:6379"]
+      rabbitmq:
+        image: rabbitmq:4
+        ports: ["5672:5672", "1883:1883"]
+        env:
+          RABBITMQ_DEFAULT_USER: agent
+          RABBITMQ_DEFAULT_PASS: ci-${{ github.run_id }}-Aa
+      kafka:
+        image: apache/kafka:3.9.1
+        ports: ["9092:9092"]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Let RabbitMQ accept MQTT
+        run: docker exec ${{ job.services.rabbitmq.id }} rabbitmq-plugins enable rabbitmq_mqtt
+
+      - name: Test the data tools against real servers
+        run: go test -count=1 -v -run '^TestLiveServers$' .
