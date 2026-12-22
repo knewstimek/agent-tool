@@ -44,6 +44,7 @@ jobs:
       # Meets the SQL Server password rules. The services block cannot read env,
       # so it repeats the value.
       AGENT_LIVE_PASSWORD: ci-${{ github.run_id }}-Aa
+      AGENT_LIVE_AUTHORIZED_KEYS: /tmp/agent-live-authorized-keys
     services:
       mysql:
         image: mysql:8.4
@@ -65,6 +66,13 @@ jobs:
         env:
           ACCEPT_EULA: "Y"
           MSSQL_SA_PASSWORD: ci-${{ github.run_id }}-Aa
+      oracle:
+        image: gvenzl/oracle-free:23-slim-faststart
+        ports: ["1521:1521"]
+        env:
+          ORACLE_RANDOM_PASSWORD: "yes"
+          APP_USER: agent
+          APP_USER_PASSWORD: ci-${{ github.run_id }}-Aa
       mongodb:
         image: mongo:8
         ports: ["27017:27017"]
@@ -93,6 +101,18 @@ jobs:
 
       - name: Let RabbitMQ accept MQTT
         run: docker exec ${{ job.services.rabbitmq.id }} rabbitmq-plugins enable rabbitmq_mqtt
+
+      - name: Start an SSH server and an SMB share
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq samba openssh-server
+          mkdir -p "$RUNNER_TEMP/share"
+          printf '[live]\npath = %s\nread only = no\n' "$RUNNER_TEMP/share" | sudo tee -a /etc/samba/smb.conf
+          printf '%s\n%s\n' "$AGENT_LIVE_PASSWORD" "$AGENT_LIVE_PASSWORD" | sudo smbpasswd -s -a "$USER"
+          sudo systemctl restart smbd
+          sudo mkdir -p /run/sshd
+          sudo /usr/sbin/sshd -p 2222 -o StrictModes=no -o PasswordAuthentication=no \
+            -o "AuthorizedKeysFile=$AGENT_LIVE_AUTHORIZED_KEYS"
 
       - name: Test the data tools against real servers
         run: go test -count=1 -v -run '^TestLiveServers$' .
