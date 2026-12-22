@@ -461,6 +461,7 @@ Max 2 GB per file. Recursive removal is limited to 10000 items and rejects prote
 
 ## bash
 Run one command at a time per session_id. Working directory and environment persist.
+A new session starts in cwd, by default the workspace or MCP root.
 Sessions belong to this MCP client and expire after 30 idle minutes. Use disconnect=true to close one.
 After ~15s collect job_id via toolbox operation=job job_action=wait. timeout_sec limits runtime.
 Use another session_id while busy. For live output use procexec with background=true and operation=tail.

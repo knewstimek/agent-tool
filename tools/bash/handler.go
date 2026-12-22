@@ -14,7 +14,7 @@ const defaultSessionID = "default"
 
 type BashInput struct {
 	Command    string      `json:"command" jsonschema:"Shell command to execute"`
-	Cwd        string      `json:"cwd,omitempty" jsonschema:"Initial directory for new sessions only"`
+	Cwd        string      `json:"cwd,omitempty" jsonschema:"Initial directory for new sessions only. Default: workspace or MCP root"`
 	SessionID  string      `json:"session_id,omitempty" jsonschema:"Persistent shell name (default: default)"`
 	OutputView string      `json:"output_view,omitempty" jsonschema:"compact (default, folds repeats) or raw"`
 	TimeoutSec interface{} `json:"timeout_sec,omitempty" jsonschema:"Kill limit in seconds (default 120, max 600)"`
@@ -82,18 +82,19 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input BashInput) (*mc
 	}
 
 	// Normalize cwd (validation deferred to session creation)
-	if input.Cwd != "" {
-		absPath, err := common.ResolveRequestPath(ctx, req, input.Cwd)
-		if err != nil {
-			return errorResult(fmt.Sprintf("invalid working directory: %v", err))
-		}
-		input.Cwd = absPath
+	if input.Cwd == "" {
+		input.Cwd = "."
 	}
+	absPath, err := common.ResolveRequestPath(ctx, req, input.Cwd)
+	if err != nil {
+		return errorResult(fmt.Sprintf("invalid working directory: %v", err))
+	}
+	input.Cwd = absPath
 
 	// Get or create session
 	sess, isNew, err := pool.getOrCreate(key, input.Cwd)
 	if err != nil {
-		return errorResult(fmt.Sprintf("failed to start shell: %v", err))
+		return errorResult(fmt.Sprintf("failed to start shell in %s: %v. If the directory does not exist, pass an existing cwd", input.Cwd, err))
 	}
 
 	// cwd only applies to new sessions; existing sessions ignore it

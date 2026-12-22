@@ -49,7 +49,7 @@ type ProcExecInput struct {
 	Operation      string      `json:"operation,omitempty" jsonschema:"run (default), list, or status/wait/tail/cancel with job_id"`
 	Command        string      `json:"command,omitempty" jsonschema:"Command to execute (required for run)"`
 	Args           []string    `json:"args,omitempty" jsonschema:"Command arguments"`
-	Cwd            string      `json:"cwd,omitempty" jsonschema:"Working directory"`
+	Cwd            string      `json:"cwd,omitempty" jsonschema:"Working directory. Default: workspace or MCP root"`
 	Env            []string    `json:"env,omitempty" jsonschema:"Environment variables in KEY=VALUE format. Inherits parent environment by default"`
 	TimeoutSec     interface{} `json:"timeout_sec,omitempty" jsonschema:"Kill after seconds (default 600, background unlimited, max 7200)"`
 	YieldAfterSec  interface{} `json:"yield_after_sec,omitempty" jsonschema:"Wait before returning job_id (default 15s, max 300)"`
@@ -161,20 +161,21 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input ProcExecInput) 
 	}
 
 	// 3. Validate and resolve cwd
-	if input.Cwd != "" {
-		absPath, err := common.ResolveRequestPath(ctx, req, input.Cwd)
-		if err != nil {
-			return errorResult(fmt.Sprintf("invalid working directory: %v", err))
-		}
-		input.Cwd = absPath
+	if input.Cwd == "" {
+		input.Cwd = "."
+	}
+	absPath, err := common.ResolveRequestPath(ctx, req, input.Cwd)
+	if err != nil {
+		return errorResult(fmt.Sprintf("invalid working directory: %v", err))
+	}
+	input.Cwd = absPath
 
-		fi, err := os.Stat(input.Cwd)
-		if err != nil {
-			return errorResult(fmt.Sprintf("working directory not found: %s", input.Cwd))
-		}
-		if !fi.IsDir() {
-			return errorResult(fmt.Sprintf("working directory is not a directory: %s", input.Cwd))
-		}
+	fi, err := os.Stat(input.Cwd)
+	if err != nil {
+		return errorResult(fmt.Sprintf("working directory not found: %s. Pass an existing cwd", input.Cwd))
+	}
+	if !fi.IsDir() {
+		return errorResult(fmt.Sprintf("working directory is not a directory: %s", input.Cwd))
 	}
 
 	// 4. Validate env format and block dangerous keys
