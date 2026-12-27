@@ -280,10 +280,13 @@ func opRm(client *sftp.Client, input SFTPInput) (string, error) {
 		return "", fmt.Errorf("refusing to recursively delete dangerous path: %s", input.RemotePath)
 	}
 
-	// Verify it's a directory
-	info, err := client.Stat(input.RemotePath)
+	// Verify it's a directory without following a symlink at the root.
+	info, err := client.Lstat(input.RemotePath)
 	if err != nil {
 		return "", fmt.Errorf("stat: %w", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("refusing to recursively delete symbolic link: %s", input.displayRemote(input.RemotePath))
 	}
 	if !info.IsDir() {
 		// Not a directory, just remove the file
