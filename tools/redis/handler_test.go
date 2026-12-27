@@ -7,8 +7,29 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	goredis "github.com/redis/go-redis/v9"
 )
+
+func resultText(res *mcp.CallToolResult) string {
+	if res == nil || len(res.Content) == 0 {
+		return ""
+	}
+	content, _ := res.Content[0].(*mcp.TextContent)
+	if content == nil {
+		return ""
+	}
+	return content.Text
+}
+
+func TestDangerousCommandsAreBlocked(t *testing.T) {
+	for _, cmd := range []string{"SAVE", "save", "FCALL", "FCALL_RO", "REPLCONF", "PSYNC", "SYNC"} {
+		res, _, err := Handle(t.Context(), nil, RedisInput{Host: "127.0.0.1", Command: cmd})
+		if err != nil || res == nil || !res.IsError || !strings.Contains(resultText(res), "dangerous command") {
+			t.Errorf("%q was not blocked: result=%q err=%v", cmd, resultText(res), err)
+		}
+	}
+}
 
 func TestRedisTLSUsesRequestedHostForVerification(t *testing.T) {
 	input := RedisInput{
