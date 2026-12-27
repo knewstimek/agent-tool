@@ -47,17 +47,6 @@ type DNSLookupOutput struct {
 	Result string `json:"result"`
 }
 
-// dohHTTPClient uses the system resolver to avoid circular dependency
-// when resolving the DoH endpoint hostname itself.
-var dohHTTPClient = &http.Client{
-	Timeout: queryTimeout,
-	Transport: &http.Transport{
-		DialContext: (&net.Dialer{
-			Timeout: 3 * time.Second,
-		}).DialContext,
-	},
-}
-
 func Handle(ctx context.Context, req *mcp.CallToolRequest, input DNSLookupInput) (*mcp.CallToolResult, DNSLookupOutput, error) {
 	// Validate host
 	input.Host = strings.TrimSpace(input.Host)
@@ -86,7 +75,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input DNSLookupInput)
 	}
 
 	// Validate custom DoH endpoint to prevent SSRF via arbitrary URL.
-	// Check both HTTPS scheme and that the hostname doesn't resolve to private IPs.
+	// Cloud metadata and private addresses are always rejected here.
 	if useDoH && input.DoHEndpoint != defaultDoHEndpoint {
 		if !strings.HasPrefix(input.DoHEndpoint, "https://") {
 			return errorResult("doh_endpoint must use HTTPS")
@@ -96,19 +85,11 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input DNSLookupInput)
 			return errorResult("invalid doh_endpoint URL")
 		}
 		host := u.Hostname()
-		if ip := net.ParseIP(host); ip != nil {
-			if common.IsPrivateIP(ip) {
-				return errorResult("blocked: DoH endpoint is a private/internal address")
-			}
-		} else {
-			ips, resolveErr := net.DefaultResolver.LookupHost(ctx, host)
-			if resolveErr == nil {
-				for _, ipStr := range ips {
-					if parsed := net.ParseIP(ipStr); parsed != nil && common.IsPrivateIP(parsed) {
-						return errorResult("blocked: DoH endpoint resolves to private/internal address")
-					}
-				}
-			}
+		if host == "" {
+			return errorResult("invalid doh_endpoint URL")
+		}
+		if _, ssrfErr := common.CheckHostSSRF(ctx, host, false, "http"); ssrfErr != nil {
+			return errorResult(ssrfErr.Error())
 		}
 	}
 
@@ -174,7 +155,17 @@ func queryDoH(ctx context.Context, msg *dns.Msg, endpoint string) (*dns.Msg, err
 	req.Header.Set("Content-Type", "application/dns-message")
 	req.Header.Set("Accept", "application/dns-message")
 
-	resp, err := dohHTTPClient.Do(req)
+	client, err := common.NewHTTPClient(common.HTTPClientConfig{
+		TimeoutSec: int(queryTimeout / time.Second),
+		EnableDoH:  false,
+		EnableECH:  false,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("DoH client: %w", err)
+	}
+	defer client.CloseIdleConnections()
+
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("DoH request: %w", err)
 	}
@@ -259,7 +250,6 @@ func formatRecord(rr dns.RR) string {
 		return fmt.Sprintf("%s\t%s\t(TTL: %ds)\n", dns.TypeToString[hdr.Rrtype], rr.String(), ttl)
 	}
 }
-
 
 func errorResult(msg string) (*mcp.CallToolResult, DNSLookupOutput, error) {
 	return &mcp.CallToolResult{
