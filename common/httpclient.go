@@ -200,11 +200,14 @@ func buildTransport(cfg HTTPClientConfig) (*http.Transport, error) {
 			return nil, fmt.Errorf("invalid proxy URL: %w", err)
 		}
 
-		// Validate proxy host is not a cloud metadata endpoint
+		// Validate proxy host is not a cloud metadata or disallowed private endpoint
 		proxyHost := proxyURL.Hostname()
 		if proxyIP := net.ParseIP(proxyHost); proxyIP != nil {
 			if IsCloudMetadataIP(proxyIP) {
 				return nil, fmt.Errorf("SSRF blocked: proxy host %s is a cloud metadata address", proxyHost)
+			}
+			if !GetAllowHTTPPrivate() && IsPrivateIP(proxyIP) {
+				return nil, fmt.Errorf("SSRF blocked: proxy host %s is a private/internal address", proxyHost)
 			}
 		} else {
 			resolvedIPs, err := net.LookupIP(proxyHost)
@@ -223,7 +226,7 @@ func buildTransport(cfg HTTPClientConfig) (*http.Transport, error) {
 			// applies to the proxy host. The proxy itself handles the final connection.
 			// Proxy users accept this trust delegation.
 		case "socks5", "socks5h":
-			socksDialer, err := proxy.FromURL(proxyURL, proxy.Direct)
+			socksDialer, err := proxy.FromURL(proxyURL, ssrfProxyDialer{dial: ssrfDial})
 			if err != nil {
 				return nil, fmt.Errorf("SOCKS5 proxy setup: %w", err)
 			}
@@ -282,6 +285,20 @@ func buildTransport(cfg HTTPClientConfig) (*http.Transport, error) {
 	}
 
 	return transport, nil
+}
+
+// ssrfProxyDialer connects to the proxy through safeDialContext so the proxy
+// host gets the same DNS revalidation and private-IP filtering as targets.
+type ssrfProxyDialer struct {
+	dial func(context.Context, string, string) (net.Conn, error)
+}
+
+func (d ssrfProxyDialer) Dial(network, addr string) (net.Conn, error) {
+	return d.dial(context.Background(), network, addr)
+}
+
+func (d ssrfProxyDialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	return d.dial(ctx, network, addr)
 }
 
 // DoRequestWithECH performs an HTTP request with ECH support.

@@ -14,6 +14,24 @@ type echTestTransport func(*http.Request) (*http.Response, error)
 
 func (f echTestTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
+func TestProxyHostHonorsSSRFPolicy(t *testing.T) {
+	old := GetAllowHTTPPrivate()
+	SetAllowHTTPPrivate(false)
+	t.Cleanup(func() { SetAllowHTTPPrivate(old) })
+	for _, proxy := range []string{"http://127.0.0.1:8080", "socks5://127.0.0.1:1080", "socks5://100.64.0.1:1080", "socks5://169.254.169.254:1080"} {
+		if _, err := NewHTTPClient(HTTPClientConfig{TimeoutSec: 1, ProxyURL: proxy}); err == nil {
+			t.Errorf("%s: private or metadata proxy was accepted", proxy)
+		}
+	}
+	SetAllowHTTPPrivate(true)
+	if _, err := NewHTTPClient(HTTPClientConfig{TimeoutSec: 1, ProxyURL: "socks5://127.0.0.1:1080"}); err != nil {
+		t.Fatalf("private proxy rejected after opt-in: %v", err)
+	}
+	if _, err := NewHTTPClient(HTTPClientConfig{TimeoutSec: 1, ProxyURL: "socks5://169.254.169.254:1080"}); err == nil {
+		t.Fatal("metadata proxy accepted after private opt-in")
+	}
+}
+
 func TestECHFallsBackWithoutRepeatingSentChanges(t *testing.T) {
 	disconnected := io.ErrUnexpectedEOF
 	rejected := &url.Error{Op: "Post", Err: &tls.ECHRejectionError{}}
