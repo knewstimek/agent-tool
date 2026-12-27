@@ -1,6 +1,7 @@
 package ssh
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -60,11 +61,14 @@ func tofuCallback() (gossh.HostKeyCallback, error) {
 			if err == nil {
 				return nil // Host already known and key matches
 			}
-			// Key changed → possible MITM, always reject
-			if isKeyChanged(err) {
+			var keyErr *knownhosts.KeyError
+			if !errors.As(err, &keyErr) {
+				return fmt.Errorf("host key verification failed for %s: %w", hostname, err)
+			}
+			if len(keyErr.Want) > 0 {
 				return fmt.Errorf("HOST KEY CHANGED for %s — possible man-in-the-middle attack. Remove the old key from %s to proceed", hostname, khPath)
 			}
-			// New host → auto-add (serialized to prevent corruption)
+			// Only an unknown host may be recorded on first use.
 			return appendKnownHost(khPath, hostname, key)
 		}, nil
 	}
@@ -73,16 +77,6 @@ func tofuCallback() (gossh.HostKeyCallback, error) {
 	return func(hostname string, remote net.Addr, key gossh.PublicKey) error {
 		return appendKnownHost(khPath, hostname, key)
 	}, nil
-}
-
-// isKeyChanged checks if the error indicates a host key change.
-func isKeyChanged(err error) bool {
-	keyErr, ok := err.(*knownhosts.KeyError)
-	if !ok {
-		return false
-	}
-	// If Want is non-empty, the host was known but key changed
-	return len(keyErr.Want) > 0
 }
 
 // defaultKnownHostsPath returns ~/.ssh/known_hosts.
