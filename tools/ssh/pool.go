@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"agent-tool/common"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	gossh "golang.org/x/crypto/ssh"
 )
@@ -204,23 +206,31 @@ func (p *sessionPool) reaper() {
 // GetClient returns a pooled SSH client for the given input, creating a new
 // connection if needed. This is the exported entry point for other packages
 // (e.g. sftp) to reuse the SSH session pool.
-// SSRF check is the caller's responsibility — this function dials by hostname
-// since it has no resolved IP context. Callers (sftp, handler) must call
-// common.CheckHostSSRF before calling GetClient.
 func GetClient(input SSHInput) (*gossh.Client, bool, error) {
 	return GetClientContext(context.Background(), input)
 }
 
+// GetClientContext resolves and SSRF-checks the target (and jump host) here and
+// dials the resolved addresses. Callers that only checked the hostname earlier
+// are therefore not exposed to DNS rebinding before the connection is opened.
 func GetClientContext(ctx context.Context, input SSHInput) (*gossh.Client, bool, error) {
 	if err := validateInput(&input); err != nil {
 		return nil, false, err
 	}
+	resolvedIP, err := common.CheckHostSSRF(ctx, input.Host, common.GetAllowSSHPrivate(), "ssh")
+	if err != nil {
+		return nil, false, err
+	}
+	jumpResolvedIP := ""
+	if input.JumpHost != "" {
+		jumpResolvedIP, err = common.CheckHostSSRF(ctx, input.JumpHost, common.GetAllowSSHPrivate(), "ssh")
+		if err != nil {
+			return nil, false, fmt.Errorf("jump_host: %w", err)
+		}
+	}
 	key := sessionKey(input)
 	return pool.getOrCreate(input.requestSession, key, func() (*dialResult, error) {
-		// No resolved IP available — dial by hostname.
-		// This is acceptable because callers must perform SSRF checks before
-		// calling GetClient, and the pool reuses existing connections.
-		return dial(ctx, input, "", "")
+		return dial(ctx, input, resolvedIP, jumpResolvedIP)
 	})
 }
 

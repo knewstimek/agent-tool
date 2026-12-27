@@ -130,14 +130,16 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input SFTPInput) (*mc
 		return errorResult(err.Error())
 	}
 
-	// SSRF policy: cloud metadata is always blocked. Private addresses are
-	// allowed only by policy.
-	if _, ssrfErr := common.CheckHostSSRF(ctx, input.Host, common.GetAllowSSHPrivate(), "ssh"); ssrfErr != nil {
-		return errorResult(ssrfErr.Error())
-	}
-	if input.JumpHost != "" {
-		if _, jumpErr := common.CheckHostSSRF(ctx, input.JumpHost, common.GetAllowSSHPrivate(), "ssh"); jumpErr != nil {
-			return errorResult(fmt.Sprintf("jump_host: %s", jumpErr.Error()))
+	// Synchronous transfers validate addresses in ssh.GetClientContext.
+	// Reject invalid destinations before scheduling background work.
+	if op == "upload_async" || op == "download_async" {
+		if _, ssrfErr := common.CheckHostSSRF(ctx, input.Host, common.GetAllowSSHPrivate(), "ssh"); ssrfErr != nil {
+			return errorResult(ssrfErr.Error())
+		}
+		if input.JumpHost != "" {
+			if _, jumpErr := common.CheckHostSSRF(ctx, input.JumpHost, common.GetAllowSSHPrivate(), "ssh"); jumpErr != nil {
+				return errorResult(fmt.Sprintf("jump_host: %s", jumpErr.Error()))
+			}
 		}
 	}
 
