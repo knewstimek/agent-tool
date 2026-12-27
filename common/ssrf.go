@@ -17,6 +17,9 @@ var cloudMetadataRanges []*net.IPNet
 // cloudMetadataIPs contains individual cloud metadata IPs outside standard ranges.
 var cloudMetadataIPs []net.IP
 
+// nonPublicRanges contains non-public ranges not covered by net.IP.IsPrivate.
+var nonPublicRanges []*net.IPNet
+
 func init() {
 	// Link-local ranges — cloud metadata endpoints live here.
 	// No legitimate reason to make HTTP requests to link-local addresses.
@@ -34,6 +37,17 @@ func init() {
 	cloudMetadataIPs = []net.IP{
 		net.ParseIP("100.100.100.200"), // Alibaba Cloud ECS metadata
 		net.ParseIP("fd00:ec2::254"),   // AWS IMDSv2 IPv6
+	}
+
+	// Non-public ranges not covered by net.IP.IsPrivate.
+	for _, cidr := range []string{
+		"100.64.0.0/10", // RFC 6598 shared address space (CGNAT, Tailscale, Alibaba metadata)
+		"0.0.0.0/8",     // "this network"; some stacks route it to loopback
+	} {
+		_, ipNet, _ := net.ParseCIDR(cidr)
+		if ipNet != nil {
+			nonPublicRanges = append(nonPublicRanges, ipNet)
+		}
 	}
 }
 
@@ -59,7 +73,7 @@ func IsCloudMetadataIP(ip net.IP) bool {
 	return false
 }
 
-// IsPrivateIP checks if an IP address is private, loopback, or link-local.
+// IsPrivateIP checks if an IP address is private, loopback, link-local, or shared.
 func IsPrivateIP(ip net.IP) bool {
 	if ip == nil {
 		return true
@@ -69,6 +83,11 @@ func IsPrivateIP(ip net.IP) bool {
 	}
 	if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsPrivate() {
 		return true
+	}
+	for _, r := range nonPublicRanges {
+		if r.Contains(ip) {
+			return true
+		}
 	}
 	return false
 }
