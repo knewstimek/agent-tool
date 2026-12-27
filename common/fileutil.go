@@ -135,6 +135,17 @@ func SetWorkspace(path string) {
 
 var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
+// CheckSymlinkPolicy rejects path when it is a symlink and symlinks are disabled.
+func CheckSymlinkPolicy(path string) error {
+	if GetAllowSymlinks() {
+		return nil
+	}
+	if lfi, err := os.Lstat(path); err == nil && lfi.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("symlink not allowed: %s (enable via set_config allow_symlinks=true)", path)
+	}
+	return nil
+}
+
 // ReadFileWithEncoding reads a file and returns UTF-8 text along with encoding info.
 // If hintCharset is non-empty (e.g. from .editorconfig), it takes highest priority.
 func ReadFileWithEncoding(path string, hintCharset string) (string, EncodingInfo, error) {
@@ -149,10 +160,8 @@ func ReadFileWithEncodingHash(path string, hintCharset string) (string, Encoding
 
 func readFileWithEncoding(path string, hintCharset string, includeHash bool) (string, EncodingInfo, error) {
 	// symlink check: block symlinks if allow_symlinks is false
-	if !GetAllowSymlinks() {
-		if lfi, err := os.Lstat(path); err == nil && lfi.Mode()&os.ModeSymlink != 0 {
-			return "", EncodingInfo{}, fmt.Errorf("symlink not allowed: %s (enable via set_config allow_symlinks=true)", path)
-		}
+	if err := CheckSymlinkPolicy(path); err != nil {
+		return "", EncodingInfo{}, err
 	}
 
 	// OOM prevention: pre-check file size
