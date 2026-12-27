@@ -31,7 +31,8 @@ type TLSCheckOutput struct {
 }
 
 func Handle(ctx context.Context, req *mcp.CallToolRequest, input TLSCheckInput) (*mcp.CallToolResult, TLSCheckOutput, error) {
-	if strings.TrimSpace(input.Host) == "" {
+	host := strings.TrimSpace(input.Host)
+	if host == "" {
 		return errorResult("host is required")
 	}
 
@@ -51,44 +52,48 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input TLSCheckInput) 
 		return errorResult(fmt.Sprintf("timeout_sec exceeds maximum (%d)", maxTimeoutSec))
 	}
 
+	timeout := time.Duration(timeoutSec) * time.Second
+	dialCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
 	// Block cloud metadata IPs — prevents using TLS check as an SSRF probe
 	// against cloud metadata endpoints. Private/internal IPs are allowed
 	// since checking internal services is a legitimate diagnostic use case.
-	if ip := net.ParseIP(input.Host); ip != nil {
-		if common.IsCloudMetadataIP(ip) {
-			return errorResult(fmt.Sprintf("blocked: %s is a cloud metadata address", input.Host))
-		}
-	} else {
-		ips, resolveErr := net.DefaultResolver.LookupHost(ctx, input.Host)
-		if resolveErr == nil {
-			for _, ipStr := range ips {
-				if parsed := net.ParseIP(ipStr); parsed != nil && common.IsCloudMetadataIP(parsed) {
-					return errorResult(fmt.Sprintf("blocked: %s resolves to cloud metadata address %s", input.Host, ipStr))
-				}
-			}
-		}
+	// Resolve once and dial those addresses so a rebinding DNS answer cannot
+	// swap the target between the check and the connection.
+	targets, err := resolveTLSHost(dialCtx, host)
+	if err != nil {
+		return errorResult(err.Error())
 	}
 
-	addr := net.JoinHostPort(input.Host, strconv.Itoa(port))
-	timeout := time.Duration(timeoutSec) * time.Second
-
-	dialer := &net.Dialer{Timeout: timeout}
+	portStr := strconv.Itoa(port)
+	displayAddr := net.JoinHostPort(host, portStr)
 	tlsConfig := &tls.Config{
 		// ServerName must be the original hostname for SNI (not the resolved IP)
-		ServerName: input.Host,
+		ServerName: host,
 		MinVersion: tls.VersionTLS12,
 	}
-
-	conn, err := tls.DialWithDialer(dialer, "tcp", addr, tlsConfig)
-	if err != nil {
-		return errorResult(fmt.Sprintf("TLS connection failed to %s: %v", addr, err))
+	dialer := &tls.Dialer{NetDialer: &net.Dialer{}, Config: tlsConfig}
+	var conn *tls.Conn
+	var lastErr error
+	for _, ip := range targets {
+		raw, dialErr := dialer.DialContext(dialCtx, "tcp", net.JoinHostPort(ip, portStr))
+		if dialErr != nil {
+			lastErr = dialErr
+			continue
+		}
+		conn = raw.(*tls.Conn)
+		break
+	}
+	if conn == nil {
+		return errorResult(fmt.Sprintf("TLS connection failed to %s: %v", displayAddr, lastErr))
 	}
 	defer conn.Close()
 
 	state := conn.ConnectionState()
 
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("TLS Check: %s\n", addr))
+	sb.WriteString(fmt.Sprintf("TLS Check: %s\n", displayAddr))
 	sb.WriteString(fmt.Sprintf("TLS Version: %s\n", tlsVersionName(state.Version)))
 	sb.WriteString(fmt.Sprintf("Cipher Suite: %s\n", tls.CipherSuiteName(state.CipherSuite)))
 
@@ -123,6 +128,35 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input TLSCheckInput) 
 	}, TLSCheckOutput{Result: result}, nil
 }
 
+// resolveTLSHost resolves host once and rejects any cloud metadata address.
+func resolveTLSHost(ctx context.Context, host string) ([]string, error) {
+	if ip := net.ParseIP(host); ip != nil {
+		if common.IsCloudMetadataIP(ip) {
+			return nil, fmt.Errorf("blocked: %s is a cloud metadata address", host)
+		}
+		return []string{ip.String()}, nil
+	}
+	ips, err := net.DefaultResolver.LookupHost(ctx, host)
+	if err != nil {
+		return nil, fmt.Errorf("DNS resolution failed for %s: %v", host, err)
+	}
+	targets := make([]string, 0, len(ips))
+	for _, ipStr := range ips {
+		parsed := net.ParseIP(ipStr)
+		if parsed == nil {
+			continue
+		}
+		if common.IsCloudMetadataIP(parsed) {
+			return nil, fmt.Errorf("blocked: %s resolves to cloud metadata address %s", host, ipStr)
+		}
+		targets = append(targets, parsed.String())
+	}
+	if len(targets) == 0 {
+		return nil, fmt.Errorf("no IP addresses resolved for %s", host)
+	}
+	return targets, nil
+}
+
 // tlsVersionName returns a human-readable name for a TLS version constant.
 func tlsVersionName(version uint16) string {
 	switch version {
@@ -138,7 +172,6 @@ func tlsVersionName(version uint16) string {
 		return fmt.Sprintf("Unknown (0x%04x)", version)
 	}
 }
-
 
 func errorResult(msg string) (*mcp.CallToolResult, TLSCheckOutput, error) {
 	return &mcp.CallToolResult{
