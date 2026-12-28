@@ -391,7 +391,7 @@ local listens on local loopback and remote requests loopback on the SSH server. 
 dynamic runs local SOCKS5 CONNECT for up to 32 listed targets. Destinations resolve on the AgentTool host.
 Omit listen_port to get a free port in listener.listen_port. Use tunnel_list to see active tunnels. Pass tunnel_id to tunnel_close.
 Tunnels belong to the current session. ttl_sec defaults to 1800, maximum 86400. timeout_sec limits opening the tunnel.
-host_key_check defaults to tofu (trust on first use). strict requires known_hosts. none disables verification.
+host_key_check defaults to tofu (trust on first use). strict requires a known_hosts entry for the host name you pass, not its IP. none disables verification.
 remote_root persists with connection_id across SSH/SFTP. A failed directory change stops execution.
 remote_shell defaults to posix or cmd for Windows drive roots. CMD with remote_root requires PowerShell.
 For Windows use powershell_script (UTF-8, max 4 MiB). Preparation counts toward timeout_sec.
@@ -467,7 +467,7 @@ New files have mode 0600; convert replaces a file only with overwrite=true.
 Transfer files over SSH. Reuse connection_id and remote_root from ssh in this session.
 remote_root anchors relative paths, including rename and batch targets. Absolute paths can go outside it.
 Use upload_many for up to 100 files. upload_async and download_async return transfer_id for status or cancel.
-Max 2 GB per file. Recursive removal is limited to 10000 items and rejects protected paths.
+Max 2 GB per file. Recursive removal is limited to 10000 items and rejects protected paths and symbolic links. Omit recursive to remove a link itself.
 
 ## bash
 Run one command at a time per session_id. Working directory and environment persist.
@@ -612,7 +612,7 @@ Use topic="analyze/<operation>" for one guide. Use "analyze" to find an operatio
 ## set_config
 Change agent-tool runtime configuration.
 Supports: fallback_encoding, encoding_warnings, max_file_size_mb, allow_symlinks, workspace.
-SSRF policy: allow_http_private (default false), allow_mysql_private, allow_redis_private, allow_ssh_private (default true).
+SSRF policy: allow_http_private (default false), allow_mysql_private, allow_redis_private, allow_ssh_private (default true). Private includes 100.64.0.0/10 (Tailscale, carrier NAT).
 Network: enable_doh (DNS over HTTPS, default true), enable_ech (Encrypted Client Hello, default true).
 Call with no arguments to view current config.`
 }

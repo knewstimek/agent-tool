@@ -69,7 +69,7 @@ SSH 명령·터널, HTTP 요청·스트림, MySQL 쿼리, 파일 복사, Windows
 | **ProfileSearch** | 이름·별칭·설명·태그로 연결 프로필을 검색합니다. 인증 정보는 반환하지 않습니다. | ✅ |
 | **SSH** | 기본 32K head+tail 캡처, 원본 바이트 수, 비정상 종료 오류 의미론, 백그라운드 작업(start/wait/status/tail/cancel, `toolbox operation=job`에서도 조회), 비영어 Windows에서도 UTF-8 `powershell_script` 출력. 인증 인식 풀링, 호스트 키 검증, ProxyJump, IPv6. 로컬·리버스 터널과 목적지를 제한한 SOCKS5 터널을 관리합니다. | ✅ |
 | **SSHKey** | Ed25519/RSA 키를 새로 만들고, 로컬 개인키를 PuTTY PPK v3, 전통 PEM, 최신 OpenSSH, PKCS#8 사이에서 변환. 입력 자동 감지, 암호화 PPK/OpenSSH 출력, 0600 저장을 지원하며 공개키만 반환하고 개인키는 반환하지 않음 | ✅ |
-| **SFTP** | SSH 경유 파일 전송 및 원격 파일시스템 관리. 업로드, 다운로드, ls, stat, mkdir, rm, chmod, rename. 비동기 전송(upload_async/download_async + status/cancel). SSH 세션 풀 재사용. 최대 2GB | ✅ |
+| **SFTP** | SSH 경유 파일 전송 및 원격 파일시스템 관리. 업로드, 다운로드, ls, stat, mkdir, rm, chmod, rename. 비동기 전송(upload_async/download_async + status/cancel). SSH 세션 풀 재사용. 최대 2GB. 심볼릭 링크 경로는 재귀 삭제를 거부합니다. | ✅ |
 | **SMB** | SMB 프로필로 공유 폴더 목록을 조회하고 32 KiB 이하의 UTF-8 파일을 읽고 씁니다. | ✅ |
 | **Bash** | 영속 셸 세션 — 작업 디렉토리·환경변수 상태 유지, 안전한 반복 진단 압축과 만료형 raw 출력 조회. 세션 풀링 (최대 5개, 유휴 타임아웃 30분). Unix: bash/sh, Windows: PowerShell/git-bash/cmd | ✅ |
 | **Download** | URL에서 파일 다운로드. ECH + DoH 기본 활성. SSRF 차단. HTTP/SOCKS5 프록시. 원자적 파일 저장. 최대 2GB | ✅ |
@@ -83,7 +83,7 @@ SSH 명령·터널, HTTP 요청·스트림, MySQL 쿼리, 파일 복사, Windows
 | **SQL** | 저장한 프로필로 PostgreSQL·SQL Server·Oracle SQL 또는 MongoDB Extended JSON 명령을 실행합니다. | ✅ |
 | **MySQL** | MySQL/MariaDB SQL 쿼리 실행. SELECT 결과의 행·열·셀·전체 출력 제한을 각각 설정 가능하고 DML은 영향 행 수 반환. 페이징은 SQL LIMIT/OFFSET 사용 | ✅ |
 | **Broker** | MQTT 5·RabbitMQ(AMQP 0-9-1)·Kafka 메시지를 읽고 발행합니다. 큐 상태와 파티션 오프셋도 조회할 수 있습니다. | ✅ |
-| **Redis** | Redis 프로필이나 직접 연결로 명령을 실행합니다. ACL 사용자와 TLS를 지원하며 FLUSHALL·SHUTDOWN 등은 차단합니다. | ✅ |
+| **Redis** | Redis 프로필이나 직접 연결로 명령을 실행합니다. ACL 사용자와 TLS를 지원하며 FLUSHALL·SHUTDOWN·SAVE·REPLCONF·PSYNC·SYNC·FCALL·FCALL_RO 등은 차단합니다. | ✅ |
 | **SLOC** | 언어별 소스 코드 라인 수 집계. 70+ 언어 감지, 파일/언어별 분류, 빈 줄 통계, max_depth 제어 | ✅ |
 | **Debug** | DAP(Debug Adapter Protocol) 기반 인터랙티브 디버거. 변수값·전체 출력 제한과 variables/completions/modules/loaded_sources 페이징 지원. dlv(Go), debugpy(Python), codelldb(C/C++/Rust) 테스트 완료. 모든 DAP 호환 어댑터 사용 가능. Stdio/TCP 모드. 참고: vsdbg(Microsoft)는 VS Code 라이센스 필수로 단독 사용 불가 — codelldb 또는 netcoredbg를 대안으로 사용 | ✅ |
 | **Analyze** | PE/ELF/Mach-O 정적 바이너리 분석·리버스 엔지니어링. x86/x64 PE·ELF 함수를 C로 디컴파일하며 일치하는 PDB, 내장 DWARF, IL2CPP 메타데이터의 이름과 타입을 적용([상세](#디컴파일)). x86/x64/ARM/ARM64 디스어셈블과 x86 다중 구간 필터링(도움말 `analyze/disassemble`), 상수를 추적하거나 조건에 맞는 함수에서 지정한 명령어를 보여주는 검색(도움말 `analyze/instruction_search`), 함수 인자와 그것으로 읽은 필드가 어디에 쓰이고 호출·전달·반환되는지와 크래시 주소에서 레지스터 값의 출처를 보여주는 데이터 흐름 검색, ret, 간접 jmp/call, 시스템 호출로 끝나는 명령어열(다른 명령어 중간에서 시작하는 것 포함)과 그 레지스터·메모리·스택 효과 검색 및 반환 주소 목록 같은 주소 목록 해석(실행 중 모듈의 로드 주소 기준도 가능), 주소·문자열·구조체 필드 xref, 함수 경계와 호출 그래프, RTTI·vtable·포인터·구조체 레이아웃, 헤더 파싱, imphash, Rich 헤더, DWARF, 문자열 정규식 필터, 전역 또는 프로젝트 폴더에 저장하는 버전별 분석 프로젝트(도움말 `analyze/project`), 다국어 문자열과 PE 리소스 번역 비교, 자료형별 PE 일괄 읽기, PE·CLR 메타데이터 비교, 범위 지정 바이트 정규식과 파생 열·통계·결합, 선택적 저장과 CSV·JSONL 내보내기(도움말 `analyze/calculations,result_options,result_store`), hexdump, 패턴 검색, 엔트로피, 오버레이 탐지, 바이너리 diff, 영구 사용자 주석. `strings`·`entropy`·`bin_diff`만 `max_file_size_mb` 제한 적용 | ✅ |
@@ -442,6 +442,8 @@ DB·HTTP·SMB·메시지 브로커 프로필에 `--ssh-profile NAME`으로 SSH �
 
 `remote` 프로필에는 SSH·HTTP·SMB가 포함됩니다. DB와 메시지 브로커 도구도 직접 호출하려면 `--profile remote+sql+mysql+redis+broker`로 시작하세요.
 
+SSH는 직접 접속과 점프 호스트 모두 요청한 호스트명으로 `known_hosts`를 확인합니다. IP만 등록해 두었다면 서버 지문을 따로 확인한 뒤 호스트명을 추가하세요. strict 모드에는 일치하는 항목이 필요하고, tofu 모드는 그 호스트명을 새 호스트로 취급할 수 있습니다.
+
 ### 기존 로컬 SSH/SFTP 접속 프로필
 
 SSH와 SFTP는 `connection_profile` 또는 세션 로컬 `connection_id`를 받아 host, user,
@@ -633,6 +635,7 @@ agent-tool은 강력한 시스템 접근 기능(SSH, MySQL, Redis, 파일 작업
 AI 코딩 에이전트와 함께 사용할 때 프롬프트 인젝션 위험에 유의하세요:
 
 - **SSRF 보호**: 클라우드 메타데이터 IP (169.254.x.x, fe80::/10)는 설정과 무관하게 항상 차단됩니다. 사설 IP 접근은 프로토콜별로 `set_config`로 설정 가능 (`allow_http_private`, `allow_mysql_private`, `allow_redis_private`, `allow_ssh_private`)
+  이 설정은 공유 주소 대역(`100.64.0.0/10`)과 `0.0.0.0/8`에도 적용되므로 Tailscale 같은 사설 네트워크 접속에 영향을 줄 수 있습니다.
 - **DLP (데이터 유출 방지)**: 모든 HTTP 요청 본문에서 민감 데이터 패턴(PEM 및 PGP 개인키, AWS 액세스 키, GitHub/GitLab 토큰, Slack 토큰, .env 파일 덤프)을 스캔하고 **전송 전 차단**합니다
 - **Zip Slip 보호**: `../` 경로 조작을 통한 Path Traversal 차단 (zip, tar 모두)
 - **Zip Bomb 보호**: 단일 파일 1GB, 총 추출 크기 5GB 제한

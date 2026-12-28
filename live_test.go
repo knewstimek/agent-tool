@@ -172,6 +172,23 @@ func TestLiveServers(t *testing.T) {
 			t.Fatal(err)
 		}
 		expect(t, "ssh", args{"connection_profile": "route", "command": "echo routed"}, "routed")
+
+		tree := filepath.Join(dir, "tree")
+		expect(t, "ssh", args{"connection_profile": "route", "command": fmt.Sprintf("mkdir -p '%[1]s/real/sub' && touch '%[1]s/real/sub/kept' && ln -s real '%[1]s/link'", tree)})
+		remove := func(name string, recursive bool) args {
+			return args{"connection_profile": "route", "operation": "rm", "remote_path": tree + "/" + name, "recursive": recursive}
+		}
+		if got, ok := try(t, "sftp", remove("link", true)); ok || !strings.Contains(got, "symbolic link") {
+			t.Errorf("recursive rm of a link: %s", got)
+		}
+		if _, err := os.Stat(filepath.Join(tree, "real", "sub", "kept")); err != nil {
+			t.Errorf("the directory behind the link changed: %v", err)
+		}
+		expect(t, "sftp", remove("link", false))
+		expect(t, "sftp", remove("real", true))
+		if left, err := os.ReadDir(tree); err != nil || len(left) != 0 {
+			t.Errorf("left after rm: %v %v", left, err)
+		}
 	})
 
 	t.Run("servers", func(t *testing.T) {
