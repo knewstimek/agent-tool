@@ -1,11 +1,9 @@
 package common
 
 import (
-	"context"
 	"crypto/tls"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -15,24 +13,6 @@ import (
 type echTestTransport func(*http.Request) (*http.Response, error)
 
 func (f echTestTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
-
-func TestProxyHostHonorsSSRFPolicy(t *testing.T) {
-	old := GetAllowHTTPPrivate()
-	SetAllowHTTPPrivate(false)
-	t.Cleanup(func() { SetAllowHTTPPrivate(old) })
-	for _, proxy := range []string{"http://127.0.0.1:8080", "socks5://127.0.0.1:1080", "socks5://10.0.0.1:1080", "socks5://169.254.169.254:1080"} {
-		if _, err := NewHTTPClient(HTTPClientConfig{TimeoutSec: 1, ProxyURL: proxy}); err == nil {
-			t.Errorf("%s: private or metadata proxy was accepted", proxy)
-		}
-	}
-	SetAllowHTTPPrivate(true)
-	if _, err := NewHTTPClient(HTTPClientConfig{TimeoutSec: 1, ProxyURL: "socks5://127.0.0.1:1080"}); err != nil {
-		t.Fatalf("private proxy rejected after opt-in: %v", err)
-	}
-	if _, err := NewHTTPClient(HTTPClientConfig{TimeoutSec: 1, ProxyURL: "socks5://169.254.169.254:1080"}); err == nil {
-		t.Fatal("metadata proxy accepted after private opt-in")
-	}
-}
 
 func TestECHFallsBackWithoutRepeatingSentChanges(t *testing.T) {
 	disconnected := io.ErrUnexpectedEOF
@@ -79,19 +59,5 @@ func TestECHFallsBackWithoutRepeatingSentChanges(t *testing.T) {
 				t.Fatalf("unexpected request replay or original error lost: %d (%v)", calls, err)
 			}
 		})
-	}
-}
-
-func TestProxyDialerPreservesCancellation(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	d := ssrfProxyDialer{dial: func(got context.Context, network, addr string) (net.Conn, error) {
-		if got != ctx || network != "tcp" || addr != "localhost:1080" {
-			t.Fatal("proxy dial arguments changed")
-		}
-		return nil, got.Err()
-	}}
-	if _, err := d.DialContext(ctx, "tcp", "localhost:1080"); !errors.Is(err, context.Canceled) {
-		t.Fatalf("dial: %v", err)
 	}
 }

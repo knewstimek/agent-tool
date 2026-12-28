@@ -585,7 +585,7 @@ Agents can change settings at runtime via `set_config` without restarting:
 | `max_file_size_mb` | Max file size for read/edit/grep (MB) | `100` |
 | `allow_symlinks` | Allow symlink extraction from tar archives | `false` |
 | `workspace` | Explicit local workspace root. Otherwise the first MCP client root is used, then cwd | _(MCP root/cwd)_ |
-| `allow_http_private` | Allow webfetch/download/httpreq to access private IPs, including local HTTP and SOCKS5 proxy addresses | `false` |
+| `allow_http_private` | Allow webfetch/download/httpreq to access private IPs | `false` |
 | `allow_mysql_private` | Allow mysql and sql to access private IPs | `true` |
 | `allow_redis_private` | Allow redis and broker to access private IPs | `true` |
 | `allow_ssh_private` | Allow ssh, sftp and smb to access private IPs | `true` |
