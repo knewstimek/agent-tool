@@ -1,10 +1,14 @@
 package ssh
 
 import (
+	"crypto/fips140"
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 
 	gossh "golang.org/x/crypto/ssh"
@@ -15,74 +19,87 @@ import (
 // TOFU callbacks from corrupting the file.
 var knownHostsMu sync.Mutex
 
-// buildHostKeyCallback returns a host key callback based on the verification mode.
-//   - "strict": requires known_hosts entry (default)
-//   - "tofu": trust on first use — auto-adds new hosts, rejects changed keys
-//   - "none": insecure, skip verification
-func buildHostKeyCallback(mode string) (gossh.HostKeyCallback, error) {
-	switch mode {
-	case "none":
-		return gossh.InsecureIgnoreHostKey(), nil
-
-	case "tofu":
-		return tofuCallback()
-
-	default: // "strict"
-		khPath, err := defaultKnownHostsPath()
-		if err != nil {
-			return nil, err
-		}
-		if _, err := os.Stat(khPath); os.IsNotExist(err) {
-			return nil, fmt.Errorf("known_hosts file not found at %s. Use host_key_check=tofu for first connection", khPath)
-		}
-		return knownhosts.New(khPath)
+// buildHostKeyCallback uses the same known_hosts snapshot for negotiation and verification.
+func buildHostKeyCallback(mode, address string) (gossh.HostKeyCallback, []string, error) {
+	if mode == "none" {
+		return gossh.InsecureIgnoreHostKey(), nil, nil
 	}
-}
-
-// tofuCallback implements Trust On First Use.
-// - If the host is already known, verifies the key matches.
-// - If the host key has changed, returns an error (MITM protection).
-// - If the host is new, auto-adds to known_hosts.
-func tofuCallback() (gossh.HostKeyCallback, error) {
-	khPath, err := defaultKnownHostsPath()
+	path, err := defaultKnownHostsPath()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-
-	// If known_hosts exists, check against it first
-	if _, err := os.Stat(khPath); err == nil {
-		existingCb, err := knownhosts.New(khPath)
-		if err != nil {
-			return nil, fmt.Errorf("failed to parse known_hosts %s: %w", khPath, err)
+	check, err := knownhosts.New(path)
+	if os.IsNotExist(err) {
+		if mode != "tofu" {
+			return nil, nil, fmt.Errorf("known_hosts file not found at %s. Use host_key_check=tofu for first connection", path)
 		}
-		return func(hostname string, remote net.Addr, key gossh.PublicKey) error {
-			err := existingCb(hostname, remote, key)
-			if err == nil {
-				return nil // Host already known and key matches
-			}
-			// Key changed → possible MITM, always reject
-			if isKeyChanged(err) {
-				return fmt.Errorf("HOST KEY CHANGED for %s — possible man-in-the-middle attack. Remove the old key from %s to proceed", hostname, khPath)
-			}
-			// New host → auto-add (serialized to prevent corruption)
-			return appendKnownHost(khPath, hostname, key)
-		}, nil
+		check = nil
+	} else if err != nil {
+		return nil, nil, err
 	}
-
-	// No known_hosts file → create on first use
+	var algorithms []string
+	if check != nil {
+		algorithms = knownHostAlgorithms(check, address)
+	}
+	if mode != "tofu" {
+		return check, algorithms, nil
+	}
 	return func(hostname string, remote net.Addr, key gossh.PublicKey) error {
-		return appendKnownHost(khPath, hostname, key)
-	}, nil
+		if check != nil {
+			err := check(hostname, remote, key)
+			if err == nil {
+				return nil
+			}
+			var keyErr *knownhosts.KeyError
+			if !errors.As(err, &keyErr) {
+				return fmt.Errorf("host key verification failed for %s: %w", hostname, err)
+			}
+			if len(keyErr.Want) > 0 {
+				return fmt.Errorf("HOST KEY CHANGED for %s — possible man-in-the-middle attack. Remove the old key from %s to proceed", hostname, path)
+			}
+		}
+		return appendKnownHost(path, hostname, key)
+	}, algorithms, nil
 }
 
-// isKeyChanged checks if the error indicates a host key change.
-func isKeyChanged(err error) bool {
-	keyErr, ok := err.(*knownhosts.KeyError)
-	if !ok {
-		return false
+// An empty wire encoding cannot match a real key. Only probe the read-only
+// knownhosts callback, never the TOFU wrapper that records unknown hosts.
+type hostKeyProbe struct{ gossh.PublicKey }
+
+func (hostKeyProbe) Marshal() []byte { return nil }
+func (hostKeyProbe) Type() string    { return "probe" }
+
+func knownHostAlgorithms(check gossh.HostKeyCallback, address string) []string {
+	var mismatch *knownhosts.KeyError
+	if !errors.As(check(address, &net.TCPAddr{}, hostKeyProbe{}), &mismatch) || len(mismatch.Want) == 0 {
+		return nil
 	}
-	// If Want is non-empty, the host was known but key changed
-	return len(keyErr.Want) > 0
+	known := make(map[string]bool)
+	for _, entry := range mismatch.Want {
+		known[entry.Key.Type()] = true
+	}
+	if known[gossh.KeyAlgoRSA] {
+		known[gossh.KeyAlgoRSASHA256] = true
+		known[gossh.KeyAlgoRSASHA512] = true
+	}
+	// Keep certificate negotiation ahead of raw keys: Want includes CA entries.
+	// Include the legacy RSA variants offered by x/crypto/ssh by default.
+	algos := gossh.SupportedAlgorithms().HostKeys
+	if !fips140.Enabled() {
+		algos = append(algos, gossh.CertAlgoRSAv01, gossh.KeyAlgoRSA)
+	}
+	var certs, preferred, fallback []string
+	for _, algo := range algos {
+		switch {
+		case strings.Contains(algo, "-cert-"):
+			certs = append(certs, algo)
+		case known[algo]:
+			preferred = append(preferred, algo)
+		default:
+			fallback = append(fallback, algo)
+		}
+	}
+	return slices.Concat(certs, preferred, fallback)
 }
 
 // defaultKnownHostsPath returns ~/.ssh/known_hosts.

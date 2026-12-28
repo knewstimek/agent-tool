@@ -353,7 +353,8 @@ func dial(parent context.Context, input SSHInput, resolvedIP, jumpResolvedIP str
 		return nil, err
 	}
 
-	hostKeyCallback, err := buildHostKeyCallback(input.HostKeyCheck)
+	hostKeyAddr := formatAddr(input.Host, input.PortInt)
+	hostKeyCallback, algorithms, err := buildHostKeyCallback(input.HostKeyCheck, hostKeyAddr)
 	if err != nil {
 		if auth.agentConn != nil {
 			auth.agentConn.Close()
@@ -362,14 +363,15 @@ func dial(parent context.Context, input SSHInput, resolvedIP, jumpResolvedIP str
 	}
 
 	config := &gossh.ClientConfig{
-		User:            input.User,
-		Auth:            auth.methods,
-		HostKeyCallback: hostKeyCallback,
-		Timeout:         dialTimeout,
+		User:              input.User,
+		Auth:              auth.methods,
+		HostKeyCallback:   hostKeyCallback,
+		HostKeyAlgorithms: algorithms,
+		Timeout:           dialTimeout,
 	}
 
 	// Use resolved IP for actual connection to prevent DNS rebinding.
-	// Fall back to hostname if no resolved IP (e.g., pool re-dial from GetClient).
+	// Fall back to hostname if no resolved IP.
 	dialHost := input.Host
 	if resolvedIP != "" {
 		dialHost = resolvedIP
@@ -378,7 +380,7 @@ func dial(parent context.Context, input SSHInput, resolvedIP, jumpResolvedIP str
 
 	// Direct connection (no jump host)
 	if input.JumpHost == "" {
-		client, err := dialSSH(ctx, targetAddr, config)
+		client, err := dialSSH(ctx, targetAddr, hostKeyAddr, config)
 		if err != nil {
 			if auth.agentConn != nil {
 				auth.agentConn.Close()
@@ -413,7 +415,7 @@ func dial(parent context.Context, input SSHInput, resolvedIP, jumpResolvedIP str
 	// Establish SSH over the tunnel
 	// Closing an SSH channel alone can leave a read waiting for the jump server.
 	stopJump := context.AfterFunc(ctx, func() { jumpClient.Close() })
-	client, err := handshakeSSH(ctx, tunnelConn, targetAddr, config)
+	client, err := handshakeSSH(ctx, tunnelConn, hostKeyAddr, config)
 	if !stopJump() && err == nil {
 		err = ctx.Err()
 	}
@@ -444,17 +446,20 @@ func dial(parent context.Context, input SSHInput, resolvedIP, jumpResolvedIP str
 	}, nil
 }
 
-func dialSSH(ctx context.Context, addr string, cfg *gossh.ClientConfig) (*gossh.Client, error) {
+// dialSSH connects to addr and verifies the host key against the address in hostKeyAddr.
+// Keeping them separate preserves DNS-rebinding protection while known_hosts
+// still records the requested hostname instead of the resolved IP.
+func dialSSH(ctx context.Context, addr, hostKeyAddr string, cfg *gossh.ClientConfig) (*gossh.Client, error) {
 	raw, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err
 	}
-	return handshakeSSH(ctx, raw, addr, cfg)
+	return handshakeSSH(ctx, raw, hostKeyAddr, cfg)
 }
 
-func handshakeSSH(ctx context.Context, raw net.Conn, addr string, cfg *gossh.ClientConfig) (*gossh.Client, error) {
+func handshakeSSH(ctx context.Context, raw net.Conn, hostKeyAddr string, cfg *gossh.ClientConfig) (*gossh.Client, error) {
 	stop := context.AfterFunc(ctx, func() { raw.Close() })
-	conn, chans, reqs, err := gossh.NewClientConn(raw, addr, cfg)
+	conn, chans, reqs, err := gossh.NewClientConn(raw, hostKeyAddr, cfg)
 	if !stop() || ctx.Err() != nil {
 		raw.Close()
 		return nil, ctx.Err()
@@ -484,7 +489,8 @@ func dialJumpHost(ctx context.Context, input SSHInput, jumpResolvedIP string) (*
 		return nil, nil, err
 	}
 
-	jumpHostKeyCb, err := buildHostKeyCallback(input.HostKeyCheck)
+	jumpHostKeyAddr := formatAddr(input.JumpHost, input.JumpPortInt)
+	jumpHostKeyCb, algorithms, err := buildHostKeyCallback(input.HostKeyCheck, jumpHostKeyAddr)
 	if err != nil {
 		if jumpAuth.agentConn != nil {
 			jumpAuth.agentConn.Close()
@@ -493,10 +499,11 @@ func dialJumpHost(ctx context.Context, input SSHInput, jumpResolvedIP string) (*
 	}
 
 	jumpConfig := &gossh.ClientConfig{
-		User:            input.JumpUser,
-		Auth:            jumpAuth.methods,
-		HostKeyCallback: jumpHostKeyCb,
-		Timeout:         dialTimeout,
+		User:              input.JumpUser,
+		Auth:              jumpAuth.methods,
+		HostKeyCallback:   jumpHostKeyCb,
+		HostKeyAlgorithms: algorithms,
+		Timeout:           dialTimeout,
 	}
 
 	// Use resolved IP for jump host to prevent DNS rebinding
@@ -505,7 +512,7 @@ func dialJumpHost(ctx context.Context, input SSHInput, jumpResolvedIP string) (*
 		jumpDialHost = jumpResolvedIP
 	}
 	jumpAddr := formatAddr(jumpDialHost, input.JumpPortInt)
-	client, err := dialSSH(ctx, jumpAddr, jumpConfig)
+	client, err := dialSSH(ctx, jumpAddr, jumpHostKeyAddr, jumpConfig)
 	if err != nil {
 		if jumpAuth.agentConn != nil {
 			jumpAuth.agentConn.Close()

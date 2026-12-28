@@ -452,6 +452,10 @@ Use `--ssh-profile NAME` to save an SSH route for a database, HTTP service, SMB 
 
 The `remote` preset includes SSH, HTTP and SMB. Use `--profile remote+sql+mysql+redis+broker` to expose the database and broker tools directly as well.
 
+SSH checks the requested hostname in `known_hosts` for both direct and jump-host connections.
+If you previously trusted only an IP address, verify the server fingerprint independently and add the hostname before switching to it.
+Strict mode requires a matching entry. Trust on first use may treat the hostname as new.
+
 ### Legacy local SSH/SFTP connection profiles
 
 SSH and SFTP accept either `connection_profile` or a session-local `connection_id`,
