@@ -2,11 +2,14 @@ package ssh
 
 import (
 	"crypto/ed25519"
+	"crypto/fips140"
 	"crypto/rand"
+	"crypto/rsa"
 	"errors"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -35,6 +38,49 @@ func isolatedKnownHostsHome(t *testing.T) string {
 	return home
 }
 
+func TestKnownHostAlgorithmOrder(t *testing.T) {
+	isolatedKnownHostsHome(t)
+	path, err := defaultKnownHostsPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := gossh.NewPublicKey(&key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := appendKnownHost(path, "example.com:22", pub); err != nil {
+		t.Fatal(err)
+	}
+	_, algos, err := buildHostKeyCallback("strict", "example.com:22")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := slices.Index(algos, gossh.KeyAlgoRSASHA256)
+	if first <= 0 {
+		t.Fatalf("missing certificates or RSA: %v", algos)
+	}
+	for i, algo := range algos {
+		if strings.Contains(algo, "-cert-") != (i < first) {
+			t.Fatalf("certificates must come first: %v", algos)
+		}
+	}
+	want := []string{gossh.KeyAlgoRSASHA256, gossh.KeyAlgoRSASHA512}
+	if !fips140.Enabled() {
+		want = append(want, gossh.KeyAlgoRSA)
+	}
+	if !slices.Equal(algos[first:min(first+len(want), len(algos))], want) || !slices.Contains(algos, gossh.KeyAlgoED25519) {
+		t.Fatalf("unexpected RSA preference or missing fallback: %v", algos)
+	}
+	_, algos, err = buildHostKeyCallback("tofu", "example.com:2222")
+	if err != nil || algos != nil {
+		t.Fatalf("unknown port should use defaults: %v, %v", algos, err)
+	}
+}
+
 func TestTOFURejectsRevokedHostKey(t *testing.T) {
 	home := isolatedKnownHostsHome(t)
 	key := testPublicKey(t)
@@ -46,7 +92,7 @@ func TestTOFURejectsRevokedHostKey(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(sshDir, "known_hosts"), []byte(line+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	callback, err := buildHostKeyCallback("tofu")
+	callback, _, err := buildHostKeyCallback("tofu", "example.com:22")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +109,7 @@ func TestTOFURejectsRevokedHostKey(t *testing.T) {
 
 func TestTOFUAddsUnknownHostAndRejectsChangedKey(t *testing.T) {
 	home := isolatedKnownHostsHome(t)
-	callback, err := buildHostKeyCallback("tofu")
+	callback, _, err := buildHostKeyCallback("tofu", "new.example.com:2222")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +118,7 @@ func TestTOFUAddsUnknownHostAndRejectsChangedKey(t *testing.T) {
 	if err := callback(addr, &net.TCPAddr{}, first); err != nil {
 		t.Fatalf("first use was rejected: %v", err)
 	}
-	callback, err = buildHostKeyCallback("tofu")
+	callback, _, err = buildHostKeyCallback("tofu", addr)
 	if err != nil {
 		t.Fatal(err)
 	}
