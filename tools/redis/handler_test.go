@@ -23,7 +23,7 @@ func resultText(res *mcp.CallToolResult) string {
 }
 
 func TestDangerousCommandsAreBlocked(t *testing.T) {
-	for _, cmd := range []string{"SAVE", "save", "FCALL", "FCALL_RO", "REPLCONF", "PSYNC", "SYNC"} {
+	for _, cmd := range []string{"SAVE", "save", "EVAL_RO", "FCALL", "FCALL_RO", "REPLCONF", "PSYNC", "SYNC"} {
 		res, _, err := Handle(t.Context(), nil, RedisInput{Host: "127.0.0.1", Command: cmd})
 		if err != nil || res == nil || !res.IsError || !strings.Contains(resultText(res), "dangerous command") {
 			t.Errorf("%q was not blocked: result=%q err=%v", cmd, resultText(res), err)

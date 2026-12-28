@@ -36,7 +36,7 @@ var dangerousCommands = map[string]bool{
 	"REPLICAOF": true, "SLAVEOF": true,
 	"CONFIG": true, "CLUSTER": true,
 	"SCRIPT": true, "EVAL": true, "EVALSHA": true,
-	"EVALRO": true, "EVALSHA_RO": true,
+	"EVAL_RO": true, "EVALSHA_RO": true,
 	"FUNCTION": true, "RESTORE": true,
 	"MODULE": true, "ACL": true, "BGSAVE": true, "SAVE": true,
 	"BGREWRITEAOF": true, "FAILOVER": true,
