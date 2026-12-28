@@ -33,7 +33,7 @@ func init() {
 			// PEM private keys — RSA, EC, OPENSSH, DSA, PKCS8, PGP, etc.
 			// No legitimate reason for an AI agent to POST private keys.
 			name: "PEM Private Key",
-			re:   regexp.MustCompile(`-----BEGIN\s[\w\s]*PRIVATE KEY-----`),
+			re:   regexp.MustCompile(`-----BEGIN\s[\w\s]*PRIVATE KEY(?: BLOCK)?-----`),
 		},
 		{
 			// AWS Access Key IDs — exactly AKIA + 16 uppercase alphanumeric.

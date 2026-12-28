@@ -204,6 +204,9 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input ReadInput) (*mc
 	// Image files: return as MCP ImageContent (base64-encoded)
 	ext := strings.ToLower(filepath.Ext(input.FilePath))
 	if mime, isImage := imageExts[ext]; isImage {
+		if err := common.CheckSymlinkPolicy(input.FilePath); err != nil {
+			return errorResult(err.Error())
+		}
 		return handleImage(input.FilePath, fi, mime)
 	}
 

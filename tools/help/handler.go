@@ -495,7 +495,7 @@ Drained streams are released after an ended result or when opening another strea
 WebDAV adds PROPFIND (default Depth 1), MKCOL, COPY and MOVE. For COPY and MOVE set an absolute same-origin Destination header. Set Overwrite to T to replace.
 Authenticated requests need connection_profile and profile_kind. Use the configured HTTPS origin (wss for WebSocket). Vault requests reject proxies and stop at redirects. See tools/credential_vault.
 ECH and DoH enabled by default. Cloud metadata SSRF protection. HTTP and SOCKS5 proxy support.
-DLP: POST/PUT/PATCH bodies are scanned for sensitive data (PEM keys, AWS keys, tokens, .env dumps) and blocked before transmission.
+DLP: POST/PUT/PATCH bodies are scanned for sensitive data (PEM and PGP private keys, AWS keys, tokens, .env dumps) and blocked before transmission.
 Response body is truncated at max_response_kb. Binary responses show Content-Type and size only.
 
 ## directory_alias
