@@ -14,7 +14,7 @@ AI 코딩 에이전트(Claude Code, Cursor, Codex 등)의 내장 도구에는 �
 
 - **탭 들여쓰기 깨짐**: LLM은 공백을 출력하지만, 프로젝트는 탭을 사용. 내장 Edit는 공백을 그대로 써서 들여쓰기 스타일이 망가짐.
 - **인코딩 손상**: EUC-KR, Shift-JIS, GB18030 파일을 편집하면 조용히 UTF-8로 변환되어 레거시 프로젝트가 깨짐.
-- **도구가 너무 분산됨**: Redis CLI, MySQL/SSH 클라이언트를 따로 찾고 설정하는 과정은 번거롭고 오류가 잦음. agent-tool은 `toolbox`를 포함한 도구 46개를 한 바이너리로 통합하고 compact 프로필과 고정 toolbox gateway로 필요할 때 호출함.
+- **도구가 너무 분산됨**: Redis CLI, MySQL/SSH 클라이언트를 따로 찾고 설정하는 과정은 번거롭고 오류가 잦음. agent-tool은 `toolbox`를 포함한 도구 47개를 한 바이너리로 통합하고 compact 프로필과 고정 toolbox gateway로 필요할 때 호출함.
 - **리버스 엔지니어링 지원 부재**: 내장 도구로는 바이너리 디스어셈블, PE/ELF 헤더 분석, 함수 경계 탐지, 크로스 레퍼런스 검색이 불가능. agent-tool은 정적 바이너리 분석(디스어셈블리, PDB/DWARF 타입을 적용한 C 디컴파일, xref, 함수 탐지), DAP 디버거, CheatEngine 스타일 메모리 도구를 포함 -- 에이전트에게 완전한 리버스 엔지니어링 능력을 부여.
 - **네트워크 검열**: 일부 국가에서 정부 수준의 웹 필터링으로 `curl`/`wget` 요청이 차단됨. agent-tool은 ECH (Encrypted Client Hello)와 DoH (DNS over HTTPS)를 기본 활성화하여 이런 제한을 우회.
 
@@ -66,6 +66,7 @@ SSH 명령·터널, HTTP 요청·스트림, MySQL 쿼리, 파일 복사, Windows
 | **ProcList** | 프로세스 목록 — PID, 이름, 커맨드라인, 메모리. 민감 인자 자동 마스킹. 이름/포트 필터 | ✅ |
 | **ProcKill** | PID/포트로 프로세스 종료/일시정지/재개. 트리 킬, 시그널 선택(kill/term/hup/int/stop/cont), 좀비 처리(Linux), dry_run | ✅ |
 | **ProcExec** | 에이전트를 붙잡지 않는 프로세스 실행. `yield_after_sec` 안에 안 끝나면 `job_id` 반환(wait/status/tail/cancel/list, 프로세스 트리 종료), 출력을 계속 수집하는 백그라운드 job, 일시정지 상태 시작, 수명 타임아웃·환경변수, 안전한 반복 진단 압축과 만료형 raw 출력 조회 | ✅ |
+| **AgentMsg** | 로컬 Claude Code, Codex, OpenCode 세션끼리 메시지를 주고받습니다. `agent-tool install claude --agentmsg`를 실행하면 메시지가 Claude Code 세션을 깨웁니다. 사용법은 `agent_tool_help(topic="tools/agentmsg")`에서 확인하세요. | ✅ |
 | **ProfileSearch** | 이름·별칭·설명·태그로 연결 프로필을 검색합니다. 인증 정보는 반환하지 않습니다. | ✅ |
 | **SSH** | 기본 32K head+tail 캡처, 원본 바이트 수, 비정상 종료 오류 의미론, 백그라운드 작업(start/wait/status/tail/cancel, `toolbox operation=job`에서도 조회), 비영어 Windows에서도 UTF-8 `powershell_script` 출력. 인증 인식 풀링, 호스트 키 검증, ProxyJump, IPv6. 로컬·리버스 터널과 목적지를 제한한 SOCKS5 터널을 관리합니다. | ✅ |
 | **SSHKey** | Ed25519/RSA 키를 새로 만들고, 로컬 개인키를 PuTTY PPK v3, 전통 PEM, 최신 OpenSSH, PKCS#8 사이에서 변환. 입력 자동 감지, 암호화 PPK/OpenSSH 출력, 0600 저장을 지원하며 공개키만 반환하고 개인키는 반환하지 않음 | ✅ |
@@ -291,6 +292,9 @@ agent-tool install opencode
 
 # 선택 사항인 에이전트 스킬도 함께 설치 (Claude Code, Codex)
 agent-tool install --skills
+
+# 다른 에이전트의 메시지로 Claude Code 세션을 깨우기 (SessionStart, Stop 훅 추가)
+agent-tool install claude --agentmsg
 
 # 제거 (agent-tool 항목만 삭제, 다른 설정은 보존)
 agent-tool uninstall          # 모든 에이전트에서 제거

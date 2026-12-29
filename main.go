@@ -11,6 +11,7 @@ import (
 	"agent-tool/common"
 	"agent-tool/install"
 	"agent-tool/internal/vault"
+	"agent-tool/tools/agentmsg"
 	"agent-tool/tools/analyze"
 	bashtool "agent-tool/tools/bash"
 	"agent-tool/tools/calc"
@@ -86,6 +87,12 @@ func main() {
 		os.Exit(analyze.RunDecompileWorker(os.Stdin, os.Stdout))
 	}
 
+	// The Claude Code hooks run this directly, so the parent is the session.
+	if len(args) > 0 && args[0] == agentmsg.WaitArg {
+		go monitorParent()
+		os.Exit(agentmsg.RunWait(args[1:], os.Stdin, os.Stderr))
+	}
+
 	// decompile-all: a binary's functions to a JSONL corpus (CLI only; a
 	// whole binary takes minutes, too long for one MCP call).
 	if len(args) > 0 && args[0] == analyze.DecompileAllArg {
@@ -103,6 +110,7 @@ func main() {
 		target := ""
 		approveLevel := install.ApproveFull // default: mcp__agent-tool__*
 		withSkills := false
+		withMessages := false
 		remaining := args[1:]
 		for _, a := range remaining {
 			switch a {
@@ -112,6 +120,8 @@ func main() {
 				approveLevel = install.ApproveSafe
 			case "--skills":
 				withSkills = true
+			case "--agentmsg":
+				withMessages = true
 			default:
 				if target == "" {
 					target = a
@@ -121,13 +131,13 @@ func main() {
 		var err error
 		switch args[0] {
 		case "install":
-			err = install.Run(target, approveLevel, withSkills)
+			err = install.Run(target, approveLevel, withSkills, withMessages)
 		case "uninstall":
 			err = install.Uninstall(target, false)
 		case "reinstall":
 			// ignore uninstall errors (may not be installed yet)
 			install.Uninstall(target, true)
-			err = install.Run(target, approveLevel, withSkills)
+			err = install.Run(target, approveLevel, withSkills, withMessages)
 		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
@@ -260,6 +270,7 @@ func toolSpecs(server *mcp.Server) []toolbox.Spec {
 
 		{Name: "proclist", Group: "system", Register: func() { proclist.Register(server) }},
 		{Name: "prockill", Group: "system", Register: func() { prockill.Register(server) }},
+		{Name: "agentmsg", Group: "system", Hint: "message other Claude Code, Codex and OpenCode sessions", Register: func() { agentmsg.Register(server) }},
 
 		{Name: "ssh", Group: "remote", Hint: "commands and TCP tunnels", Register: func() { ssh.Register(server) }},
 		{Name: "profile_search", Group: "remote", Register: func() { ssh.RegisterProfileSearch(server) }},

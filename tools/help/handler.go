@@ -552,6 +552,17 @@ One operation per call:
 - port: whether TCP port on host is OPEN or CLOSED, with response time or the failure
   (refused, timeout, DNS); port required, timeout_sec default 5, max 30
 
+## agentmsg
+Send a message to another Claude Code, Codex or OpenCode session on this computer.
+agentmsg(operation="list") prints addresses with last activity, directory and title. Filter with app, extend with limit.
+agentmsg(operation="send", to="codex:ID", message="Build is done. Run the tests.")
+The receiver sees [agentmsg from ADDRESS (agent, not user)] above the text. Answer by sending to that ADDRESS. The reply arrives as a new message, so end the turn instead of waiting for it.
+- Codex: handled after the current turn if the session is open. A closed session needs codex app-server daemon start.
+- OpenCode: the session must belong to the background server. One started with --standalone is not reachable.
+- Claude Code: the session must be running in a terminal, not claude -p. "listening" in the list means a message wakes it. "inbox only" means it must call operation="inbox", or the user can run agent-tool install claude --agentmsg and start a new session.
+Two sessions can exchange 20 messages in 10 minutes. After that send fails: report to the user.
+Between Claude Code sessions prefer its own SendMessage tool if available.
+
 ## mysql
 Execute SQL queries on a MySQL/MariaDB server.
 With connection_profile, omit host, port, user, password, database and tls. For compact toolbox describe use tool_operation=profile.

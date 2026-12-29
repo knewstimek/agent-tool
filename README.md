@@ -14,7 +14,7 @@ Built-in tools in AI coding agents (Claude Code, Cursor, Codex, etc.) have known
 
 - **Tab indentation breaks**: LLMs output spaces, but your project uses tabs. The built-in Edit tool writes spaces as-is, corrupting your indentation style.
 - **Encoding corruption**: Editing EUC-KR, Shift-JIS, or GB18030 files silently converts them to UTF-8, breaking legacy projects.
-- **Too many separate tools**: Making the agent find, install, and configure Redis CLI, MySQL client, SSH client, etc. is tedious and error-prone. agent-tool bundles 46 tools including `toolbox` into one binary and exposes them on demand through compact profiles.
+- **Too many separate tools**: Making the agent find, install, and configure Redis CLI, MySQL client, SSH client, etc. is tedious and error-prone. agent-tool bundles 47 tools including `toolbox` into one binary and exposes them on demand through compact profiles.
 - **No reverse engineering support**: Built-in tools can't disassemble binaries, inspect PE/ELF headers, find function boundaries, or search cross-references. agent-tool includes static binary analysis (disassembly, decompilation to C with PDB/DWARF types, xref, function detection), a DAP debugger, and CheatEngine-style memory tools -- giving your agent full reverse engineering capabilities.
 - **Network censorship**: In some countries, government-level web filtering breaks plain `curl`/`wget` requests. agent-tool uses ECH (Encrypted Client Hello) and DoH (DNS over HTTPS) by default to work around these restrictions.
 
@@ -67,6 +67,7 @@ Local relative paths resolve against an explicit workspace, then the MCP client 
 | **ProcList** | List running processes — PID, name, command line, memory. Sensitive args auto-masked. Filter by name or port | ✅ |
 | **ProcKill** | Kill, suspend, or resume processes by PID or port. Tree kill, signal selection (kill/term/hup/int/stop/cont), zombie handling (Linux), dry_run | ✅ |
 | **ProcExec** | Execute commands as new processes without blocking the agent: runs still going after `yield_after_sec` return a `job_id` (wait/status/tail/cancel/list, process-tree kill), background jobs keep capturing output, suspended start, lifetime timeout/env vars, and safe repeated-diagnostic compaction with expiring raw-output retrieval | ✅ |
+| **AgentMsg** | Send messages between local Claude Code, Codex and OpenCode sessions. Claude Code sessions wake for a message after `agent-tool install claude --agentmsg`. See `agent_tool_help(topic="tools/agentmsg")`. | ✅ |
 | **ProfileSearch** | Find connection profiles by name, alias, description or tag without returning credentials. | ✅ |
 | **SSH** | SSH execution with 32K head+tail capture, original byte counts, proper non-zero-exit errors, and background jobs (`start/wait/status/tail/cancel`, also visible via `toolbox operation=job`), UTF-8 `powershell_script` output on non-English Windows. Auth-aware pooling, host-key verification, ProxyJump, IPv6. Manage local, reverse and destination-limited SOCKS5 tunnels. | ✅ |
 | **SSHKey** | Generate Ed25519 or RSA keys and convert local private keys between PuTTY PPK v3, traditional PEM, modern OpenSSH, and PKCS#8. Auto-detects input, supports encrypted PPK/OpenSSH output, writes mode 0600, returns the public key, and never returns the private key | ✅ |
@@ -292,6 +293,9 @@ agent-tool install opencode
 
 # Also install the optional agent skills (Claude Code, Codex)
 agent-tool install --skills
+
+# Also let other agents' messages wake Claude Code sessions (adds SessionStart and Stop hooks)
+agent-tool install claude --agentmsg
 
 # Uninstall (removes agent-tool entry only, preserves other settings)
 agent-tool uninstall          # from all agents

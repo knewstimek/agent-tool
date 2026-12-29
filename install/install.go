@@ -75,14 +75,19 @@ var currentApproveLevel ApproveLevel
 // installSkills is set by Run(): --skills was passed.
 var installSkills bool
 
+// installMessages is set by Run(): --agentmsg was passed.
+var installMessages bool
+
 // Run executes the install command.
 // If target is empty, registers with all detected agents.
 // withSkills also installs the shipped agent skills. They are opt-in because a
 // skill's description is loaded into every session of that agent, a cost only
-// users who do that kind of work should pay.
-func Run(target string, level ApproveLevel, withSkills bool) error {
+// users who do that kind of work should pay. withMessages adds the Claude Code
+// hooks that receive agentmsg messages; they keep one process per session.
+func Run(target string, level ApproveLevel, withSkills, withMessages bool) error {
 	currentApproveLevel = level
 	installSkills = withSkills
+	installMessages = withMessages
 	agents, err := getAgents()
 	if err != nil {
 		return err
@@ -185,6 +190,9 @@ func uninstallFromAgent(agent agentConfig, keepSkills bool) error {
 
 	// Claude Code: try 'claude mcp remove' first
 	if agent.name == "Claude Code" {
+		if !keepSkills {
+			syncClaudeMessageHooks("", false)
+		}
 		removeClaudePermission()
 		if err := uninstallClaudeMCPRemove(); err == nil {
 			return nil
@@ -305,6 +313,9 @@ func uninstallTOML(agent agentConfig) error {
 func installForAgent(agent agentConfig, exePath string) error {
 	if err := registerAgent(agent, exePath); err != nil {
 		return err
+	}
+	if agent.name == "Claude Code" {
+		syncClaudeMessageHooks(exePath, installMessages)
 	}
 	if agent.skillsDir == "" {
 		return nil
@@ -470,7 +481,7 @@ const mcpPermissionEntry = "mcp__agent-tool__*"
 // safePermissionEntries lists tools that are safe to auto-approve.
 // These only access local files, metadata, or read-only system info.
 // Excluded (require manual approval): ssh, ssh_key, sftp, mysql, redis, httpreq,
-// netcheck, download, bash, procexec, prockill, debug — these access networks,
+// netcheck, download, bash, procexec, prockill, debug, agentmsg — these access networks,
 // remote systems, sensitive private-key material, or execute arbitrary commands.
 var safePermissionEntries = []string{
 	"mcp__agent-tool__read",
