@@ -130,14 +130,10 @@ func main() {
 		}
 		var err error
 		switch args[0] {
-		case "install":
+		case "install", "reinstall": // install updates in place, so both keep user options
 			err = install.Run(target, approveLevel, withSkills, withMessages)
 		case "uninstall":
-			err = install.Uninstall(target, false)
-		case "reinstall":
-			// ignore uninstall errors (may not be installed yet)
-			install.Uninstall(target, true)
-			err = install.Run(target, approveLevel, withSkills, withMessages)
+			err = install.Uninstall(target)
 		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)

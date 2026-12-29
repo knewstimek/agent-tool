@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"agent-tool/skills"
@@ -137,9 +136,7 @@ func Run(target string, level ApproveLevel, withSkills, withMessages bool) error
 }
 
 // Uninstall removes agent-tool from the specified agent (or all agents).
-// keepSkills leaves installed skills in place; reinstall uses it so that the
-// following Run refreshes them instead of silently dropping them.
-func Uninstall(target string, keepSkills bool) error {
+func Uninstall(target string) error {
 	agents, err := getAgents()
 	if err != nil {
 		return err
@@ -150,7 +147,7 @@ func Uninstall(target string, keepSkills bool) error {
 		if !ok {
 			return fmt.Errorf("unknown agent: %s (supported: claude, cursor, windsurf, codex, opencode)", target)
 		}
-		return uninstallFromAgent(agent, keepSkills)
+		return uninstallFromAgent(agent)
 	}
 
 	// Try to uninstall from all agents
@@ -159,7 +156,7 @@ func Uninstall(target string, keepSkills bool) error {
 		if _, err := os.Stat(agent.configPath); os.IsNotExist(err) {
 			continue
 		}
-		if err := uninstallFromAgent(agent, keepSkills); err != nil {
+		if err := uninstallFromAgent(agent); err != nil {
 			fmt.Fprintf(os.Stderr, "[%s] failed: %v\n", agent.name, err)
 		} else {
 			removed++
@@ -172,14 +169,11 @@ func Uninstall(target string, keepSkills bool) error {
 	return nil
 }
 
-func uninstallFromAgent(agent agentConfig, keepSkills bool) error {
+func uninstallFromAgent(agent agentConfig) error {
 	if agent.format == "opencode" {
-		if keepSkills {
-			return nil // Reinstall updates the command in place to retain server options.
-		}
 		return updateOpenCode(agent.configPath, "")
 	}
-	if agent.skillsDir != "" && !keepSkills {
+	if agent.skillsDir != "" {
 		removed, err := skills.Remove(agent.skillsDir)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[%s] Failed to remove skills: %v\n", agent.name, err)
@@ -190,9 +184,7 @@ func uninstallFromAgent(agent agentConfig, keepSkills bool) error {
 
 	// Claude Code: try 'claude mcp remove' first
 	if agent.name == "Claude Code" {
-		if !keepSkills {
-			syncClaudeMessageHooks("", false)
-		}
+		syncClaudeMessageHooks("", false)
 		removeClaudePermission()
 		if err := uninstallClaudeMCPRemove(); err == nil {
 			return nil
@@ -272,36 +264,12 @@ func uninstallTOML(agent agentConfig) error {
 	if err != nil {
 		return fmt.Errorf("failed to read config: %w", err)
 	}
-
-	content := string(data)
-	if !strings.Contains(content, "[mcp_servers.agent-tool]") {
+	content, removed := removeTOMLServer(string(data))
+	if !removed {
 		fmt.Printf("[%s] agent-tool is not registered.\n", agent.name)
 		return nil
 	}
-
-	// Remove the section
-	lines := strings.Split(content, "\n")
-	var result []string
-	skip := false
-	for _, line := range lines {
-		if strings.TrimSpace(line) == "[mcp_servers.agent-tool]" {
-			skip = true
-			continue
-		}
-		if skip {
-			trimmed := strings.TrimSpace(line)
-			// Detect actual section headers: starts with [ and ends with ], no = sign.
-			// This avoids matching TOML array values like args = ["--flag"].
-			if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") && !strings.Contains(trimmed, "=") {
-				skip = false
-			}
-		}
-		if !skip {
-			result = append(result, line)
-		}
-	}
-
-	content = strings.TrimRight(strings.Join(result, "\n"), "\n") + "\n"
+	content = strings.TrimRight(content, "\r\n") + "\n"
 	if err := os.WriteFile(agent.configPath, []byte(content), 0644); err != nil {
 		return fmt.Errorf("failed to write config: %w", err)
 	}
@@ -376,23 +344,19 @@ func installClaudeMCPAdd(exePath string) error {
 
 	normalizedPath := filepath.ToSlash(exePath)
 
-	// Remove existing entry before re-registering (supports updates).
-	// Ignore errors — remove may fail if entry doesn't exist.
-	// Close stdin to prevent the CLI from blocking on interactive prompts.
-	removeCmd := exec.Command(claudePath, "mcp", "remove", "agent-tool")
-	removeCmd.Stdin = nil
-	removeCmd.Run()
+	if !syncClaudeServers(normalizedPath) {
+		// Clears an entry of another transport, which add would refuse to
+		// replace. Close stdin to keep the CLI from waiting for a prompt.
+		removeCmd := exec.Command(claudePath, "mcp", "remove", "--scope", "user", "agent-tool")
+		removeCmd.Stdin = nil
+		removeCmd.Run()
 
-	// Update per-project MCP entries in ~/.claude.json.
-	// The 'claude mcp' CLI doesn't manage per-project entries (projects.*.mcpServers),
-	// so we update them directly to prevent stale binary paths from overriding global config.
-	updateClaudeProjectMCPServers(normalizedPath)
-
-	cmd := exec.Command(claudePath, "mcp", "add", "--scope", "user", "agent-tool", normalizedPath)
-	cmd.Stdin = nil // prevent blocking on interactive prompts
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("claude mcp add failed: %w (%s)", err, strings.TrimSpace(string(out)))
+		cmd := exec.Command(claudePath, "mcp", "add", "--scope", "user", "agent-tool", normalizedPath)
+		cmd.Stdin = nil
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("claude mcp add failed: %w (%s)", err, strings.TrimSpace(string(out)))
+		}
 	}
 
 	// Register permissions in settings.json based on approve level
@@ -408,67 +372,37 @@ func installClaudeMCPAdd(exePath string) error {
 			}
 		}
 	} else {
+		removeClaudePermission()
 		fmt.Println("[Claude Code] No auto-approval (all tool calls require manual approval)")
 	}
 
-	fmt.Printf("[Claude Code] Registered (claude mcp add)\n")
+	fmt.Println("[Claude Code] Registered")
 	return nil
 }
 
-// updateClaudeProjectMCPServers updates per-project MCP entries in ~/.claude.json.
-// Claude Code stores per-project MCP servers under projects."path".mcpServers,
-// which take priority over global mcpServers. Not managed by 'claude mcp' CLI.
-func updateClaudeProjectMCPServers(newPath string) {
+// syncClaudeServers applies updateClaudeServers to ~/.claude.json and reports
+// whether a user registration is in place.
+func syncClaudeServers(exe string) bool {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return
+		return false
 	}
-
 	claudeJSON := filepath.Join(home, ".claude.json")
 	data, err := os.ReadFile(claudeJSON)
 	if err != nil {
-		return
+		return false
 	}
-
-	var config map[string]any
-	if err := json.Unmarshal(data, &config); err != nil {
-		return
+	updated, registered, err := updateClaudeServers(data, exe)
+	if err != nil {
+		return false
 	}
-
-	projects, ok := config["projects"].(map[string]any)
-	if !ok {
-		return
+	if updated != nil {
+		if err := os.WriteFile(claudeJSON, updated, 0644); err != nil {
+			return false
+		}
+		fmt.Println("[Claude Code] Updated the registered path, other options kept")
 	}
-
-	updated := false
-	for _, projVal := range projects {
-		proj, ok := projVal.(map[string]any)
-		if !ok {
-			continue
-		}
-		servers, ok := proj["mcpServers"].(map[string]any)
-		if !ok {
-			continue
-		}
-		entry, ok := servers["agent-tool"].(map[string]any)
-		if !ok {
-			continue
-		}
-		oldCmd, _ := entry["command"].(string)
-		if oldCmd != newPath {
-			entry["command"] = newPath
-			updated = true
-		}
-	}
-
-	if updated {
-		output, err := json.MarshalIndent(config, "", "  ")
-		if err != nil {
-			return
-		}
-		os.WriteFile(claudeJSON, output, 0644)
-		fmt.Println("[Claude Code] Updated per-project MCP paths")
-	}
+	return registered
 }
 
 // Permission levels for auto-approval:
@@ -517,7 +451,8 @@ var safePermissionEntries = []string{
 // permissions.allow based on the current approve level.
 func addClaudePermission() error {
 	if currentApproveLevel == ApproveNone {
-		return nil // user opted out of auto-approval
+		removeClaudePermission()
+		return nil
 	}
 
 	home, err := os.UserHomeDir()
@@ -644,20 +579,19 @@ func installJSON(agent agentConfig, exePath string) error {
 		servers = make(map[string]any)
 	}
 
-	// Check if already registered
-	if _, exists := servers["agent-tool"]; exists {
-		fmt.Printf("[%s] Already registered. Updating.\n", agent.name)
-	}
-
 	// Normalize path to forward slashes (for JSON)
 	normalizedPath := filepath.ToSlash(exePath)
 
-	// Register agent-tool server
-	servers["agent-tool"] = map[string]any{
-		"type":    "stdio",
-		"command": normalizedPath,
-		"args":    []string{},
-		"env":     map[string]any{},
+	if entry, exists := servers["agent-tool"].(map[string]any); exists {
+		fmt.Printf("[%s] Already registered. Updating.\n", agent.name)
+		repointServer(entry, normalizedPath)
+	} else {
+		servers["agent-tool"] = map[string]any{
+			"type":    "stdio",
+			"command": normalizedPath,
+			"args":    []string{},
+			"env":     map[string]any{},
+		}
 	}
 	config[agent.jsonKey] = servers
 
@@ -681,61 +615,18 @@ func installJSON(agent agentConfig, exePath string) error {
 }
 
 func installTOML(agent agentConfig, exePath string) error {
-	normalizedPath := exePath
-	if runtime.GOOS == "windows" {
-		// Use forward slashes in TOML to avoid backslash escaping
-		normalizedPath = filepath.ToSlash(exePath)
-	}
-
-	var entry string
-	if agent.name == "Codex CLI" && runtime.GOOS == "windows" {
-		// Codex on Windows: wrap with cmd /c to redirect stderr to NUL.
-		// Codex's MCP client has a bug (Issue #7155) where the stderr pipe
-		// blocks when the server writes to stderr, causing "Transport closed"
-		// errors. Redirecting to NUL eliminates the pipe buffer entirely.
-		entry = fmt.Sprintf("\n[mcp_servers.agent-tool]\ncommand = \"cmd\"\nargs = [\"/c\", %q]\nenabled = true\n",
-			normalizedPath+" 2>NUL")
-	} else {
-		entry = fmt.Sprintf("\n[mcp_servers.agent-tool]\ncommand = %q\nargs = []\nenabled = true\n", normalizedPath)
-	}
-
-	// Read existing file
 	data, err := os.ReadFile(agent.configPath)
 	if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("failed to read config: %w", err)
 	}
-
-	content := string(data)
-
-	// Check if already registered
-	if strings.Contains(content, "[mcp_servers.agent-tool]") {
-		// Update existing entry: find and replace the section
-		lines := strings.Split(content, "\n")
-		var result []string
-		skip := false
-		for _, line := range lines {
-			if strings.TrimSpace(line) == "[mcp_servers.agent-tool]" {
-				skip = true
-				continue
-			}
-			// Detect actual section headers: starts with [ and ends with ], no = sign.
-			// This avoids matching TOML array values like args = ["--flag"].
-			if skip {
-				trimmed := strings.TrimSpace(line)
-				if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") && !strings.Contains(trimmed, "=") {
-					skip = false
-				}
-			}
-			if !skip {
-				result = append(result, line)
-			}
-		}
-		content = strings.Join(result, "\n")
+	// Forward slashes avoid backslash escaping in TOML.
+	content, existed, err := setCodexServer(string(data), filepath.ToSlash(exePath))
+	if err != nil {
+		return fmt.Errorf("%s: %w", agent.configPath, err)
+	}
+	if existed {
 		fmt.Printf("[%s] Already registered. Updating.\n", agent.name)
 	}
-
-	// Append entry
-	content = strings.TrimRight(content, "\n") + "\n" + entry
 
 	if err := os.MkdirAll(filepath.Dir(agent.configPath), 0755); err != nil {
 		return fmt.Errorf("failed to create directory: %w", err)

@@ -302,6 +302,8 @@ agent-tool uninstall claude   # 특정 에이전트에서만 제거
 agent-tool uninstall opencode
 ```
 
+`install`을 다시 실행하면 실행 파일 경로만 바뀌고 `--profile`, 환경 변수, Codex `enabled_tools` 같은 나머지 설정은 유지됩니다.
+
 **OpenCode 2.x**는 설정 폴더가 있거나 PATH에서 `opencode` 명령을 찾을 수 있으면 자동으로 감지합니다. 전역 `opencode.json`에 `mcp.servers.agent-tool`을 등록하며, JSON 파일이 없고 `opencode.jsonc`가 있으면 해당 파일을 사용합니다. OpenCode를 재시작한 뒤 `opencode mcp list`로 확인하세요. 자동 승인 옵션은 OpenCode 권한 설정을 변경하지 않습니다.
 
 **설치 권한 수준:**

@@ -62,7 +62,7 @@ func TestOpenCode(t *testing.T) {
 	if cmd == nil || cmd.Value.(hujson.Literal).String() != exe {
 		t.Fatalf("wrong command: %s", first)
 	}
-	if err := uninstallFromAgent(a, false); err != nil {
+	if err := uninstallFromAgent(a); err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Contains(read(), []byte("agent-tool")) {

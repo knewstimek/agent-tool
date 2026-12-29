@@ -303,6 +303,8 @@ agent-tool uninstall claude   # from specific agent
 agent-tool uninstall opencode
 ```
 
+Running `install` again updates the executable path and keeps your other settings, such as `--profile`, environment variables and Codex `enabled_tools`.
+
 **OpenCode 2.x** is detected by its config directory or the `opencode` command on PATH. Installation registers `mcp.servers.agent-tool` in the global `opencode.json` (or an existing `opencode.jsonc` if the JSON file is absent). Restart OpenCode and run `opencode mcp list`. Approval flags leave OpenCode permissions unchanged.
 
 **Install permission levels:**
