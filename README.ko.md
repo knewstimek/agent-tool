@@ -66,7 +66,7 @@ SSH 명령·터널, HTTP 요청·스트림, MySQL 쿼리, 파일 복사, Windows
 | **ProcList** | 프로세스 목록 — PID, 이름, 커맨드라인, 메모리. 민감 인자 자동 마스킹. 이름/포트 필터 | ✅ |
 | **ProcKill** | PID/포트로 프로세스 종료/일시정지/재개. 트리 킬, 시그널 선택(kill/term/hup/int/stop/cont), 좀비 처리(Linux), dry_run | ✅ |
 | **ProcExec** | 에이전트를 붙잡지 않는 프로세스 실행. `yield_after_sec` 안에 안 끝나면 `job_id` 반환(wait/status/tail/cancel/list, 프로세스 트리 종료), 출력을 계속 수집하는 백그라운드 job, 일시정지 상태 시작, 수명 타임아웃·환경변수, 안전한 반복 진단 압축과 만료형 raw 출력 조회 | ✅ |
-| **AgentMsg** | 로컬 Claude Code, Codex, OpenCode 세션끼리 메시지를 주고받습니다. `agent-tool install claude --agentmsg`를 실행하면 메시지가 Claude Code 세션을 깨웁니다. 사용법은 `agent_tool_help(topic="tools/agentmsg")`에서 확인하세요. | ✅ |
+| **AgentMsg** | 로컬 Claude Code, Codex, OpenCode 세션끼리 메시지를 주고받습니다. Codex와 OpenCode는 별도 설정 없이 받습니다. Claude Code는 `agent-tool install claude --agentmsg`를 한 번 실행하면 쉬는 세션도 메시지를 받고 깨어납니다. 사용법은 `agent_tool_help(topic="tools/agentmsg")`에서 확인하세요. | ✅ |
 | **ProfileSearch** | 이름·별칭·설명·태그로 연결 프로필을 검색합니다. 인증 정보는 반환하지 않습니다. | ✅ |
 | **SSH** | 기본 32K head+tail 캡처, 원본 바이트 수, 비정상 종료 오류 의미론, 백그라운드 작업(start/wait/status/tail/cancel, `toolbox operation=job`에서도 조회), 비영어 Windows에서도 UTF-8 `powershell_script` 출력. 인증 인식 풀링, 호스트 키 검증, ProxyJump, IPv6. 로컬·리버스 터널과 목적지를 제한한 SOCKS5 터널을 관리합니다. | ✅ |
 | **SSHKey** | Ed25519/RSA 키를 새로 만들고, 로컬 개인키를 PuTTY PPK v3, 전통 PEM, 최신 OpenSSH, PKCS#8 사이에서 변환. 입력 자동 감지, 암호화 PPK/OpenSSH 출력, 0600 저장을 지원하며 공개키만 반환하고 개인키는 반환하지 않음 | ✅ |
@@ -293,7 +293,7 @@ agent-tool install opencode
 # 선택 사항인 에이전트 스킬도 함께 설치 (Claude Code, Codex)
 agent-tool install --skills
 
-# 다른 에이전트의 메시지로 Claude Code 세션을 깨우기 (SessionStart, Stop 훅 추가)
+# 다른 에이전트의 메시지로 Claude Code 세션을 깨우기 (SessionStart, Stop 훅 추가, Claude Code 2.1.333 이상)
 agent-tool install claude --agentmsg
 
 # 제거 (agent-tool 항목만 삭제, 다른 설정은 보존)

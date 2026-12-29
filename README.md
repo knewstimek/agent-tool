@@ -67,7 +67,7 @@ Local relative paths resolve against an explicit workspace, then the MCP client 
 | **ProcList** | List running processes — PID, name, command line, memory. Sensitive args auto-masked. Filter by name or port | ✅ |
 | **ProcKill** | Kill, suspend, or resume processes by PID or port. Tree kill, signal selection (kill/term/hup/int/stop/cont), zombie handling (Linux), dry_run | ✅ |
 | **ProcExec** | Execute commands as new processes without blocking the agent: runs still going after `yield_after_sec` return a `job_id` (wait/status/tail/cancel/list, process-tree kill), background jobs keep capturing output, suspended start, lifetime timeout/env vars, and safe repeated-diagnostic compaction with expiring raw-output retrieval | ✅ |
-| **AgentMsg** | Send messages between local Claude Code, Codex and OpenCode sessions. Claude Code sessions wake for a message after `agent-tool install claude --agentmsg`. See `agent_tool_help(topic="tools/agentmsg")`. | ✅ |
+| **AgentMsg** | Send messages between local Claude Code, Codex and OpenCode sessions. Codex and OpenCode receive without setup. Claude Code needs `agent-tool install claude --agentmsg` once, then a message wakes an idle session. See `agent_tool_help(topic="tools/agentmsg")`. | ✅ |
 | **ProfileSearch** | Find connection profiles by name, alias, description or tag without returning credentials. | ✅ |
 | **SSH** | SSH execution with 32K head+tail capture, original byte counts, proper non-zero-exit errors, and background jobs (`start/wait/status/tail/cancel`, also visible via `toolbox operation=job`), UTF-8 `powershell_script` output on non-English Windows. Auth-aware pooling, host-key verification, ProxyJump, IPv6. Manage local, reverse and destination-limited SOCKS5 tunnels. | ✅ |
 | **SSHKey** | Generate Ed25519 or RSA keys and convert local private keys between PuTTY PPK v3, traditional PEM, modern OpenSSH, and PKCS#8. Auto-detects input, supports encrypted PPK/OpenSSH output, writes mode 0600, returns the public key, and never returns the private key | ✅ |
@@ -294,7 +294,7 @@ agent-tool install opencode
 # Also install the optional agent skills (Claude Code, Codex)
 agent-tool install --skills
 
-# Also let other agents' messages wake Claude Code sessions (adds SessionStart and Stop hooks)
+# Also let other agents' messages wake Claude Code sessions (adds SessionStart and Stop hooks, needs Claude Code 2.1.333+)
 agent-tool install claude --agentmsg
 
 # Uninstall (removes agent-tool entry only, preserves other settings)
