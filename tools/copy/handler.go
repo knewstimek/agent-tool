@@ -206,7 +206,7 @@ func handleDirCopy(src, dst string, dryRun, overwrite bool, display func(string)
 		}
 		if cr.RenamedOld != "" {
 			movedAside++
-			removedOld += removeUnusedOld(dstPath)
+			removedOld += RemoveUnusedOld(dstPath)
 		}
 		copiedFiles++
 		return nil
@@ -251,7 +251,7 @@ func handleFileCopy(src, dst string, srcInfo os.FileInfo, dryRun bool, display f
 	if cr.RenamedOld != "" {
 		msg += fmt.Sprintf("\nWARNING: destination was locked (in use). Old file renamed to: %s", display(cr.RenamedOld))
 	}
-	msg += removedOldNote(removeUnusedOld(dst))
+	msg += removedOldNote(RemoveUnusedOld(dst))
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{&mcp.TextContent{Text: msg}},
 	}, CopyOutput{Result: msg}, nil
@@ -334,10 +334,10 @@ func removedOldNote(n int) string {
 
 var oldSuffix = regexp.MustCompile(`^_old_[0-9a-f]{8}$`)
 
-// removeUnusedOld deletes the files that windowsLockedFileFallback moved aside
+// RemoveUnusedOld deletes the files that windowsLockedFileFallback moved aside
 // for dst in earlier copies. They cannot be deleted when they are made, because
 // they are in use then. Windows itself refuses to delete those still running.
-func removeUnusedOld(dst string) (removed int) {
+func RemoveUnusedOld(dst string) (removed int) {
 	if runtime.GOOS != "windows" {
 		return 0
 	}

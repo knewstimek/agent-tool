@@ -219,6 +219,12 @@ Groups: core, file, coding, system, remote, data, analysis, windows. Use agent_t
 	// (especially on Windows), leaving this process alive consuming memory.
 	go monitorParent()
 
+	// Sessions still ran the old versions when an update moved them aside, and
+	// the next update may be far off. A later session is the first chance.
+	if exe, err := os.Executable(); err == nil {
+		go copytool.RemoveUnusedOld(exe)
+	}
+
 	// Neither watchdog fires when the client is alive but finished with us: a
 	// "cmd /c agent-tool" wrapper waits for us while we wait for it, and the
 	// client above them holds the pipe open, so no EOF and no parent death ever
