@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 
@@ -169,7 +170,7 @@ func handleDirCopy(src, dst string, dryRun, overwrite bool, display func(string)
 	}
 
 	// Perform actual copy
-	copiedFiles := 0
+	copiedFiles, movedAside, removedOld := 0, 0, 0
 	err = filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -199,8 +200,13 @@ func handleDirCopy(src, dst string, dryRun, overwrite bool, display func(string)
 		if err != nil {
 			return err
 		}
-		if _, err := copyFileAtomic(path, dstPath, info.Mode()); err != nil {
+		cr, err := copyFileAtomic(path, dstPath, info.Mode())
+		if err != nil {
 			return fmt.Errorf("copy %s: %w", relPath, err)
+		}
+		if cr.RenamedOld != "" {
+			movedAside++
+			removedOld += removeUnusedOld(dstPath)
 		}
 		copiedFiles++
 		return nil
@@ -211,6 +217,10 @@ func handleDirCopy(src, dst string, dryRun, overwrite bool, display func(string)
 
 	msg := fmt.Sprintf("OK: copied directory %s → %s (%d files, %s)",
 		display(src), display(dst), copiedFiles, formatSize(totalSize))
+	if movedAside > 0 {
+		msg += fmt.Sprintf("\nWARNING: %d files were locked (in use). Their old versions stay next to them as NAME_old_XXXXXXXX", movedAside)
+	}
+	msg += removedOldNote(removedOld)
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{&mcp.TextContent{Text: msg}},
 	}, CopyOutput{Result: msg}, nil
@@ -241,6 +251,7 @@ func handleFileCopy(src, dst string, srcInfo os.FileInfo, dryRun bool, display f
 	if cr.RenamedOld != "" {
 		msg += fmt.Sprintf("\nWARNING: destination was locked (in use). Old file renamed to: %s", display(cr.RenamedOld))
 	}
+	msg += removedOldNote(removeUnusedOld(dst))
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{&mcp.TextContent{Text: msg}},
 	}, CopyOutput{Result: msg}, nil
@@ -312,6 +323,39 @@ func copyFileAtomic(src, dst string, mode os.FileMode) (copyResult, error) {
 	}
 	renamed = true
 	return copyResult{RenamedOld: oldRenamed}, nil
+}
+
+func removedOldNote(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("\nRemoved %d old versions left by earlier copies, no longer in use", n)
+}
+
+var oldSuffix = regexp.MustCompile(`^_old_[0-9a-f]{8}$`)
+
+// removeUnusedOld deletes the files that windowsLockedFileFallback moved aside
+// for dst in earlier copies. They cannot be deleted when they are made, because
+// they are in use then. Windows itself refuses to delete those still running.
+func removeUnusedOld(dst string) (removed int) {
+	if runtime.GOOS != "windows" {
+		return 0
+	}
+	entries, err := os.ReadDir(filepath.Dir(dst))
+	if err != nil {
+		return 0
+	}
+	ext := filepath.Ext(dst)
+	base := strings.TrimSuffix(filepath.Base(dst), ext)
+	for _, e := range entries {
+		name, isExt := strings.CutSuffix(e.Name(), ext)
+		suffix, isBase := strings.CutPrefix(name, base)
+		if isExt && isBase && e.Type().IsRegular() && oldSuffix.MatchString(suffix) &&
+			os.Remove(filepath.Join(filepath.Dir(dst), e.Name())) == nil {
+			removed++
+		}
+	}
+	return removed
 }
 
 // windowsLockedFileFallback handles locked destination files on Windows.

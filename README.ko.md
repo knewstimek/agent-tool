@@ -76,7 +76,7 @@ SSH 명령·터널, HTTP 요청·스트림, MySQL 쿼리, 파일 복사, Windows
 | **Download** | URL에서 파일 다운로드. ECH + DoH 기본 활성. SSRF 차단. HTTP/SOCKS5 프록시. 원자적 파일 저장. 최대 2GB | ✅ |
 | **HTTPReq** | HTTP·WebDAV 요청, 인증된 웹훅 수신, SSE 구독, WebSocket 송수신, OpenAPI 3·Swagger 2 명세 검색을 지원합니다. | ✅ |
 | **Query** | JSON/YAML/TOML 파일에서 점 표기법 경로로 값 하나만 조회 (예: `dependencies.react`, `services.web.ports[0]`, `users[*].email`). 형식은 확장자 또는 `format`으로 지정. 큰 설정 파일의 토큰 절약 | ✅ |
-| **Copy** | 파일/디렉토리 복사. 원자적 쓰기 + 권한 보존. 재귀 디렉토리 복사. Windows 잠긴 파일 폴백 (실행 중인 exe/DLL 이름 변경 후 교체). dry_run 미리보기 | ✅ |
+| **Copy** | 파일/디렉토리 복사. 원자적 쓰기 + 권한 보존. 재귀 디렉토리 복사. Windows 잠긴 파일 폴백 (실행 중인 exe/DLL 이름 변경 후 교체, 더 이상 쓰지 않는 옛 파일은 다음 복사 때 삭제). dry_run 미리보기 | ✅ |
 | **Mkdir** | 디렉토리 생성. 8진수 권한 모드 지정 가능 (예: 0755). 기본 재귀 생성 (mkdir -p). dry_run 미리보기 | ✅ |
 | **MultiRead** | 최대 50개 파일, 호출 전체 32K 예산, 파일별 기본 200줄, 초장문 행 안전 처리, 파일별/전체 continuation 메타데이터. 해시는 opt-in | ✅ |
 | **RegexReplace** | 파일/디렉토리 전체 정규식 찾기-바꾸기. 인코딩과 줄바꿈 보존, 캡처 그룹 ($1, $2) 지원. 바이너리 파일 자동 제외. dry_run 미리보기 | ✅ |

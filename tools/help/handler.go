@@ -515,6 +515,7 @@ Use ./@literal for actual names beginning with @. This is not a symlink sandbox.
 ## copy
 Copy a file or directory. Supports recursive directory copying.
 Uses atomic write (temp file + rename) and preserves file permissions.
+On Windows a destination in use is renamed to NAME_old_XXXXXXXX.EXT (8 hex digits). The next copy to the same destination deletes those no longer in use, so keep a backup under another name.
 Relative paths use the configured workspace or client MCP root; dangerous paths are blocked.
 
 ## mkdir

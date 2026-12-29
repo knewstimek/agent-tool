@@ -1,10 +1,14 @@
 package copy
 
 import (
+	"context"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -167,5 +171,85 @@ func TestCopyFileAtomicLockedFallback(t *testing.T) {
 			t.Errorf("expected '_old_' in renamed path: %s", cr.RenamedOld)
 		}
 		t.Logf("fallback triggered, old file: %s", cr.RenamedOld)
+	}
+}
+
+func TestHelperWait(t *testing.T) {
+	if os.Getenv("COPY_TEST_WAIT") != "" {
+		os.Stdout.WriteString("ready")
+		_, _ = io.Copy(io.Discard, os.Stdin)
+	}
+}
+
+// A running program is replaced twice: its old version has to survive while it
+// runs and disappear with the next copy after it ended.
+func TestCopyRemovesUnusedOldVersions(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows-only test")
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "app.exe")
+	replace := func() string {
+		t.Helper()
+		res, out, err := Handle(context.Background(), nil, CopyInput{Source: self, Destination: dst, Overwrite: true})
+		if err != nil || res.IsError {
+			t.Fatal(err, out.Result)
+		}
+		return out.Result
+	}
+	old := func() int {
+		found, _ := filepath.Glob(filepath.Join(dir, "app_old_*.exe"))
+		return len(found)
+	}
+	replace()
+	unrelated := []string{"app_old_backup.exe", "app_old_12345678.dll", "app2_old_12345678.exe", "app_old_123456789.exe"}
+	for _, name := range unrelated {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep := old()
+
+	cmd := exec.Command(dst, "-test.run=^TestHelperWait$")
+	cmd.Env = append(os.Environ(), "COPY_TEST_WAIT=1")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stop := sync.OnceFunc(func() {
+		stdin.Close()
+		_, _ = io.Copy(io.Discard, stdout)
+		_ = cmd.Wait()
+	})
+	defer stop()
+	if _, err := io.ReadFull(stdout, make([]byte, 5)); err != nil {
+		t.Fatal(err)
+	}
+
+	if out := replace(); !strings.Contains(out, "renamed to") || old() != keep+1 {
+		t.Fatalf("running program was not moved aside: %s", out)
+	}
+	if out := replace(); strings.Contains(out, "Removed") || old() != keep+1 {
+		t.Fatalf("old version in use: %s", out)
+	}
+	stop()
+	if out := replace(); !strings.Contains(out, "Removed 1 old") || old() != keep {
+		t.Fatalf("old version no longer in use: %s", out)
+	}
+	for _, name := range unrelated {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Errorf("unrelated file was removed: %v", err)
+		}
 	}
 }

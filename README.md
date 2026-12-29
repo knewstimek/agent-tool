@@ -77,7 +77,7 @@ Local relative paths resolve against an explicit workspace, then the MCP client 
 | **Download** | Download files from URLs to disk. ECH + DoH by default. SSRF protection. HTTP/SOCKS5 proxy. Atomic write. Max 2 GB | ✅ |
 | **HTTPReq** | Send HTTP and WebDAV requests, receive authenticated webhooks, read SSE, exchange WebSocket messages and search OpenAPI 3 or Swagger 2 specs. | ✅ |
 | **Query** | Read one value from a JSON, YAML or TOML file by dot-notation path (e.g. `dependencies.react`, `services.web.ports[0]`, `users[*].email`); format from the extension or `format`. Saves tokens on large configs | ✅ |
-| **Copy** | Copy files/directories with atomic write and permission preservation. Recursive directory copy. Windows locked-file fallback (renames running exe/DLL aside). dry_run preview | ✅ |
+| **Copy** | Copy files/directories with atomic write and permission preservation. Recursive directory copy. Windows locked-file fallback (renames a running exe/DLL aside; the next copy deletes old versions no longer in use). dry_run preview | ✅ |
 | **Mkdir** | Create directories with optional permission mode (octal, e.g. 0755). Recursive by default (mkdir -p). dry_run preview | ✅ |
 | **MultiRead** | Read up to 50 files with a call-wide 32K budget, 200-line per-file default, long-line safety, and per-file/overall continuation metadata. Hashes are opt-in | ✅ |
 | **RegexReplace** | Regex find-and-replace across files/directories. Encoding and line-ending preserving, capture groups ($1, $2). Skips binary files. dry_run preview | ✅ |
