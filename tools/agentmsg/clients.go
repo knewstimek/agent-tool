@@ -78,21 +78,6 @@ func sendCodex(ctx context.Context, id, text string) (string, error) {
 	return "Sent to codex:" + id + ".", nil
 }
 
-func sendOpenCode(ctx context.Context, id, text string) (string, error) {
-	body, err := json.Marshal(map[string]string{"text": text, "delivery": "queue"})
-	if err != nil {
-		return "", err
-	}
-	cmd, err := openCodeCommand(ctx, "api", "session.prompt", "--param", "sessionID="+id, "--data", string(body))
-	if err != nil {
-		return "", err
-	}
-	if out, errOut, err := run(cmd); err != nil {
-		return "", fmt.Errorf("opencode did not accept the message: %s. Check the address with operation=list app=opencode", firstOf(out, errOut, err.Error()))
-	}
-	return "Sent to opencode:" + id + ".", nil
-}
-
 func firstOf(values ...string) string {
 	for _, v := range values {
 		if v != "" {
@@ -100,34 +85,6 @@ func firstOf(values ...string) string {
 		}
 	}
 	return ""
-}
-
-func listOpenCode(ctx context.Context, limit int) ([]session, error) {
-	cmd, err := openCodeCommand(ctx, "api", "session.list", "--param", "limit="+strconv.Itoa(limit),
-		"--param", "parentID=null", "--param", "archived=false")
-	if err != nil {
-		return nil, err
-	}
-	out, errOut, err := run(cmd)
-	if err != nil {
-		return nil, errors.New(firstOf(errOut, out, err.Error()))
-	}
-	var reply struct {
-		Data []struct {
-			ID       string `json:"id"`
-			Title    string `json:"title"`
-			Time     struct{ Updated int64 }
-			Location struct{ Directory string }
-		}
-	}
-	if err := json.Unmarshal([]byte(out), &reply); err != nil {
-		return nil, fmt.Errorf("unexpected reply from opencode api: %w", err)
-	}
-	var sessions []session
-	for _, d := range reply.Data {
-		sessions = append(sessions, session{id: d.ID, title: d.Title, dir: d.Location.Directory, updated: time.UnixMilli(d.Time.Updated)})
-	}
-	return sessions, nil
 }
 
 // openCodexSessions returns the sessions some Codex process has loaded. Codex

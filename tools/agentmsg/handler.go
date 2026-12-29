@@ -34,7 +34,7 @@ type Input struct {
 	To        string `json:"to,omitempty" jsonschema:"send: address from list, such as codex:ID, claude:ID or opencode:ID"`
 	Message   string `json:"message,omitempty" jsonschema:"send: text, max 8000 characters. For more, write a file and send its path"`
 	App       string `json:"app,omitempty" jsonschema:"list: only claude, codex or opencode. Default: all"`
-	Closed    bool   `json:"closed,omitempty" jsonschema:"list: also show closed Codex sessions. Default: false"`
+	Closed    bool   `json:"closed,omitempty" jsonschema:"list: also show closed Codex and OpenCode sessions. Default: false"`
 	Limit     int    `json:"limit,omitempty" jsonschema:"list: newest sessions per app. Default: 10, max: 50"`
 }
 
@@ -219,7 +219,9 @@ func list(ctx context.Context, self, app string, limit int, closed bool) (string
 		get func(context.Context, int) ([]session, error)
 	}{{"claude", listClaude}, {"codex", func(ctx context.Context, limit int) ([]session, error) {
 		return listCodex(ctx, limit, closed)
-	}}, {"opencode", listOpenCode}}
+	}}, {"opencode", func(ctx context.Context, limit int) ([]session, error) {
+		return listOpenCode(ctx, limit, closed)
+	}}}
 
 	sections := make([]string, len(sources))
 	var wg sync.WaitGroup
@@ -240,7 +242,7 @@ func list(ctx context.Context, self, app string, limit int, closed bool) (string
 			} else if len(sessions) == 0 {
 				b.WriteString("no sessions\n")
 			}
-			if err == nil && src.app == "codex" && !closed {
+			if err == nil && src.app != "claude" && !closed {
 				defer func() { sections[i] += "(closed sessions are left out: closed=true shows them)\n" }()
 			}
 			for _, s := range sessions {
@@ -274,5 +276,9 @@ func (s session) line(app, self string) string {
 	if len(title) > 80 {
 		title = append(title[:77], []rune("...")...)
 	}
-	return fmt.Sprintf("%s%s %s | %s | %s\n", address, state, s.updated.Local().Format("2006-01-02 15:04"), s.dir, string(title))
+	updated := "-"
+	if !s.updated.IsZero() {
+		updated = s.updated.Local().Format("2006-01-02 15:04")
+	}
+	return fmt.Sprintf("%s%s %s | %s | %s\n", address, state, updated, s.dir, string(title))
 }
