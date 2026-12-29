@@ -170,7 +170,7 @@ func inbox(self string) (string, error) {
 
 const (
 	exchangeLimit  = 20
-	exchangeWindow = 10 * time.Minute
+	exchangeWindow = 5 * time.Minute
 )
 
 // countExchange stops two agents from answering each other forever. Both
