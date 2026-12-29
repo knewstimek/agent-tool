@@ -34,6 +34,7 @@ type Input struct {
 	To        string `json:"to,omitempty" jsonschema:"send: address from list, such as codex:ID, claude:ID or opencode:ID"`
 	Message   string `json:"message,omitempty" jsonschema:"send: text, max 8000 characters. For more, write a file and send its path"`
 	App       string `json:"app,omitempty" jsonschema:"list: only claude, codex or opencode. Default: all"`
+	Closed    bool   `json:"closed,omitempty" jsonschema:"list: also show closed Codex sessions. Default: false"`
 	Limit     int    `json:"limit,omitempty" jsonschema:"list: newest sessions per app. Default: 10, max: 50"`
 }
 
@@ -52,7 +53,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input Input) (*mcp.Ca
 	var err error
 	switch op := strings.ToLower(strings.TrimSpace(input.Operation)); op {
 	case "list":
-		text, err = list(ctx, self, strings.ToLower(strings.TrimSpace(input.App)), input.Limit)
+		text, err = list(ctx, self, strings.ToLower(strings.TrimSpace(input.App)), input.Limit, input.Closed)
 	case "send":
 		text, err = send(ctx, self, input.To, input.Message)
 	case "inbox":
@@ -208,7 +209,7 @@ func countExchange(a, b string, now time.Time) error {
 	return os.WriteFile(path, data, 0o600)
 }
 
-func list(ctx context.Context, self, app string, limit int) (string, error) {
+func list(ctx context.Context, self, app string, limit int, closed bool) (string, error) {
 	if limit <= 0 {
 		limit = defaultListLimit
 	}
@@ -216,7 +217,9 @@ func list(ctx context.Context, self, app string, limit int) (string, error) {
 	sources := []struct {
 		app string
 		get func(context.Context, int) ([]session, error)
-	}{{"claude", listClaude}, {"codex", listCodex}, {"opencode", listOpenCode}}
+	}{{"claude", listClaude}, {"codex", func(ctx context.Context, limit int) ([]session, error) {
+		return listCodex(ctx, limit, closed)
+	}}, {"opencode", listOpenCode}}
 
 	sections := make([]string, len(sources))
 	var wg sync.WaitGroup
@@ -236,6 +239,9 @@ func list(ctx context.Context, self, app string, limit int) (string, error) {
 				fmt.Fprintf(&b, "unavailable: %v\n", err)
 			} else if len(sessions) == 0 {
 				b.WriteString("no sessions\n")
+			}
+			if err == nil && src.app == "codex" && !closed {
+				defer func() { sections[i] += "(closed sessions are left out: closed=true shows them)\n" }()
 			}
 			for _, s := range sessions {
 				b.WriteString(s.line(src.app, self))

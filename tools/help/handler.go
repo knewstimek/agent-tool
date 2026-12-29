@@ -554,11 +554,11 @@ One operation per call:
 
 ## agentmsg
 Send a message to another Claude Code, Codex or OpenCode session on this computer.
-agentmsg(operation="list") prints addresses with last activity, directory and title. Filter with app, extend with limit.
+agentmsg(operation="list") prints addresses with last activity, directory and title. Filter with app, extend with limit. Codex shows open sessions only: closed=true adds closed ones.
 agentmsg(operation="send", to="codex:ID", message="Build is done. Run the tests.")
 The receiver sees [agentmsg from ADDRESS (agent, not user)] above the text. Answer by sending to that ADDRESS. The reply arrives as a new message, so end the turn instead of waiting for it.
-- Codex: handled after the current turn if the session is open. A closed session needs codex app-server daemon start.
-- OpenCode: the session must belong to the background server. One started with --standalone is not reachable.
+- Codex: handled after the current turn if the session is open. A closed session handles it when next opened, or at once if the user runs codex app-server daemon start.
+- OpenCode: a saved session answers even when no window shows it, so the list does not mark open ones. It must belong to the background server. One started with --standalone is not reachable.
 - Claude Code: the session must be running in a terminal, not claude -p. "listening" in the list means a message wakes it. "inbox only" means it must call operation="inbox", or the user can run agent-tool install claude --agentmsg and start a new session.
 Two sessions can exchange 20 messages in 5 minutes, counting both directions. After that send fails: report to the user.
 Between Claude Code sessions prefer its own SendMessage tool if available.

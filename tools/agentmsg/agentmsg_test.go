@@ -216,6 +216,33 @@ func TestSendRejects(t *testing.T) {
 	}
 }
 
+func TestOpenCodexSessions(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	if _, known := openCodexSessions(); known {
+		t.Error("a Codex without lock files was treated as known")
+	}
+	dir := filepath.Join(home, "thread-writer-locks")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".coordination.lock", "crashed.lock", "running.lock"} {
+		f, err := os.Create(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if name != "crashed.lock" {
+			if err := lockFile(f); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if ids, known := openCodexSessions(); !known || strings.Join(ids, ",") != "running" {
+		t.Errorf("open sessions = %v, known = %v", ids, known)
+	}
+}
+
 func TestCallerAddress(t *testing.T) {
 	testHome(t)
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "outer")

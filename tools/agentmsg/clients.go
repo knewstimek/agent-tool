@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -67,9 +68,12 @@ func sendCodex(ctx context.Context, id, text string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("codex did not accept the message: %s. Check the address with operation=list app=codex", firstOf(errOut, out, err.Error()))
 	}
-	if strings.Contains(errOut+out, "could not resume") {
-		return "Queued for codex:" + id + ". It is handled now if that session is open in a terminal, otherwise when it is next opened. " +
-			"To wake closed sessions too, the user can run: codex app-server daemon start", nil
+	if open, known := openCodexSessions(); strings.Contains(errOut+out, "could not resume") && !slices.Contains(open, id) {
+		state := "That session is closed, so it is handled when the session is next opened. "
+		if !known {
+			state = "It is handled now if that session is open in a terminal, otherwise when it is next opened. "
+		}
+		return "Queued for codex:" + id + ". " + state + "To wake closed sessions too, the user can run: codex app-server daemon start", nil
 	}
 	return "Sent to codex:" + id + ".", nil
 }
@@ -126,7 +130,47 @@ func listOpenCode(ctx context.Context, limit int) ([]session, error) {
 	return sessions, nil
 }
 
-func listCodex(ctx context.Context, limit int) ([]session, error) {
+// openCodexSessions returns the sessions some Codex process has loaded. Codex
+// holds a lock on thread-writer-locks/<id>.lock for as long; a file without a
+// lock is left from a crash. known is false when this Codex has no such locks.
+func openCodexSessions() (ids []string, known bool) {
+	home := os.Getenv("CODEX_HOME")
+	if home == "" {
+		user, err := os.UserHomeDir()
+		if err != nil {
+			return nil, false
+		}
+		home = filepath.Join(user, ".codex")
+	}
+	dir := filepath.Join(home, "thread-writer-locks")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, false
+	}
+	for _, e := range entries {
+		id, ok := strings.CutSuffix(e.Name(), ".lock")
+		if ok && validID.MatchString(id) && fileLocked(filepath.Join(dir, e.Name())) {
+			ids = append(ids, id)
+		}
+	}
+	return ids, true
+}
+
+// listCodex asks for the open sessions by ID, because Codex lists its saved
+// history and an open session can be older than the newest closed ones.
+func listCodex(ctx context.Context, limit int, closed bool) ([]session, error) {
+	open, known := openCodexSessions()
+	params := map[string]any{"limit": limit, "sortKey": "updated_at", "useStateDbOnly": true}
+	if known && !closed {
+		if len(open) == 0 {
+			return nil, nil
+		}
+		params["includedThreadIds"] = open[:min(len(open), 100)]
+	}
+	request, err := json.Marshal(map[string]any{"id": 2, "method": "thread/list", "params": params})
+	if err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd, err := codexCommand(ctx, "app-server")
@@ -153,7 +197,7 @@ func listCodex(ctx context.Context, limit int) ([]session, error) {
 
 	fmt.Fprintln(stdin, `{"id":1,"method":"initialize","params":{"clientInfo":{"name":"agent-tool","version":"1"}}}`)
 	fmt.Fprintln(stdin, `{"method":"initialized"}`)
-	fmt.Fprintf(stdin, `{"id":2,"method":"thread/list","params":{"limit":%d,"sortKey":"updated_at","useStateDbOnly":true}}`+"\n", limit)
+	fmt.Fprintf(stdin, "%s\n", request)
 
 	lines := bufio.NewReader(stdout)
 	for {
@@ -186,7 +230,16 @@ func listCodex(ctx context.Context, limit int) ([]session, error) {
 		}
 		var sessions []session
 		for _, d := range reply.Result.Data {
-			sessions = append(sessions, session{id: d.ID, title: firstOf(d.Name, d.Preview), dir: d.Cwd, updated: time.Unix(d.UpdatedAt, 0)})
+			state := ""
+			if known {
+				state = "closed"
+				if slices.Contains(open, d.ID) {
+					state = "open"
+				} else if !closed {
+					continue // a Codex that does not know includedThreadIds
+				}
+			}
+			sessions = append(sessions, session{id: d.ID, title: firstOf(d.Name, d.Preview), dir: d.Cwd, state: state, updated: time.Unix(d.UpdatedAt, 0)})
 		}
 		return sessions, nil
 	}
