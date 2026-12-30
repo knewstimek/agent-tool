@@ -234,7 +234,7 @@ func TestCompactDescribeSupportsFrequentDeferredOperations(t *testing.T) {
 		{tool: "analyze", operation: "annotation_suggest", want: []string{`"annotation_id"`, `"annotations_path"`, `"timeout_sec"`}, unwanted: []string{`"batch"`, `"query"`}},
 		{tool: "analyze", operation: "annotation_list", want: []string{`"query"`, `"annotations_path"`, `"result_offset"`}, unwanted: []string{`"mnemonic"`, `"line_numbers"`}},
 		{tool: "analyze", operation: "annotation_delete", want: []string{`"required":["operation","file_path","annotation_id","expected_revision"]`, `"annotations_path"`}, unwanted: []string{`"query"`, `"comment"`}},
-		{tool: "analyze", operation: "decompile", want: []string{`"annotations_path"`, `"line_numbers"`}, unwanted: []string{`"annotation_id"`}},
+		{tool: "analyze", operation: "decompile", want: []string{`"annotations_path"`, `"line_numbers"`, `"decompile_mode"`, `"decompile_profile"`, `"query"`, `"mnemonic"`, `"offset"`, `"count"`, "origin #ID"}, unwanted: []string{`"annotation_id"`, "ret_search", "annotation_list"}},
 		{tool: "wintool", operation: "screenshot", want: []string{`"operation"`, `"const":"screenshot"`, `Fixed operation: screenshot`, `"hwnd"`, `"save_path"`}, unwanted: []string{`"text"`, `"msg"`, `"move_x"`}},
 		{tool: "wintool", operation: "clipboard", want: []string{`"operation"`, `"const":"clipboard"`, `Fixed operation: clipboard`, `"save_path"`, `"required":["operation"]`}, unwanted: []string{`"hwnd"`, `"text"`, `"msg"`}},
 	}

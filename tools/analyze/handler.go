@@ -29,7 +29,7 @@ type AnalyzeInput struct {
 	OutputFormat  string `json:"output_format,omitempty" jsonschema:"Omit for existing output. json returns rows and a reusable result_id. Annotation operations keep their native JSON."`
 	AddressFormat string `json:"address_format,omitempty" jsonschema:"JSON address fields: both (default), va or rva. File offsets stay separate."`
 	ResultID      string `json:"result_id,omitempty" jsonschema:"Page saved JSON via result_offset or derive a new ID with result_options."`
-	FromResult    string `json:"from_result,omitempty" jsonschema:"Reuse a saved JSON result on the same file. instruction_search and dataflow_search filter its functions; decompile takes up to 16 entries. pe_read takes one row per read. Other address operations take one row."`
+	FromResult    string `json:"from_result,omitempty" jsonschema:"Saved result on the same file. Reuse functions for instruction_search, dataflow_search or decompile (max 16 for decompile). pe_read uses one row per read, other address tools one row."`
 	ResultIndex   int    `json:"result_index,omitempty" jsonschema:"Zero-based source row for from_result (default 0)."`
 
 	sourceView *analysisView
@@ -40,12 +40,12 @@ type AnalyzeInput struct {
 	// disassemble / function_at / follow_ptr parameters
 	Ranges    []DisasmRange `json:"ranges,omitempty" jsonschema:"disassemble x86: 1-16 byte ranges (1 MiB total), each with offset or PE va/rva and length. Optional include/exclude regex and before context per range. Replaces top-level va/offset."`
 	Offset    int           `json:"offset,omitempty" jsonschema:"Byte offset or per-function matching row for cfg, pcode and dataflow. Default: 0"`
-	VA        string        `json:"va,omitempty" jsonschema:"Virtual address: hex (0x140001000) or a symbol name (export, import, PDB/DWARF function or global; name+0x10 adds an offset). For disassemble, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, hexdump, dataflow_search. Preferred over offset+base_addr. For decompile: function entries, up to 16 comma-separated. For ret_search: hex image addresses, comma-separated, to decode from each."`
-	Count     int           `json:"count,omitempty" jsonschema:"Rows per function for decompile_mode=cfg/pcode/dataflow (default 512, max 4096). Disassemble instructions or rows per range (50, max 1000), follow_ptr depth (4, max 10). ret_search instructions before terminator (6, max 10, with va 16, max 32). For large functions use stop_at_ret=true or resume at the reported va."`
+	VA        string        `json:"va,omitempty" jsonschema:"Hex VA or symbol, optionally name+0x10. decompile: up to 16 comma-separated function entries. ret_search: comma-separated hex image addresses."`
+	Count     int           `json:"count,omitempty" jsonschema:"cfg/pcode/dataflow rows per function: 512, max 4096. disassemble instructions or rows per range: 50, max 1000. follow_ptr depth: 4, max 10. ret_search instructions before terminator: 6, max 10 (with va: 16, max 32)."`
 	StopAtRet interface{}   `json:"stop_at_ret,omitempty" jsonschema:"Stop disassembly at function return (RET/RETF). Confirms boundary via INT3/NOP padding or new prologue. For disassemble only (default false)"`
 	ShowBytes interface{}   `json:"show_bytes,omitempty" jsonschema:"disassemble: add each instruction's hex encoding column (for patching/signatures). Default false to save tokens"`
 	Mode      int           `json:"mode,omitempty" jsonschema:"CPU mode: 32 or 64. Default: 64"`
-	BaseAddr  string        `json:"base_addr,omitempty" jsonschema:"Base address for display (hex string, e.g. '0x140001000'). Default: 0x0. This maps to file offset 0, so displayed address = base_addr + offset + instruction_position. For PE files, prefer 'va' parameter instead -- it auto-calculates the correct base_addr. ret_search: the module's load base; va list and printed addresses use it"`
+	BaseAddr  string        `json:"base_addr,omitempty" jsonschema:"Display address for file offset 0 (default 0). Prefer va for PE. ret_search: module load base for input and output addresses."`
 	Arch      string        `json:"arch,omitempty" jsonschema:"CPU architecture: x86 (default) or arm. For disassemble"`
 
 	// strings parameters
@@ -67,17 +67,17 @@ type AnalyzeInput struct {
 	Section        string `json:"section,omitempty" jsonschema:"Filter by section name (e.g. '.text', '.rdata'). Empty = show all"`
 	RVA            string `json:"rva,omitempty" jsonschema:"Hex image-relative address instead of va (xref: target_va). Comma lists for decompile and ret_search. pe_info maps a PE RVA to offset; annotation_set/list use PE RVAs."`
 	ResultOffset   int    `json:"result_offset,omitempty" jsonschema:"Paging offset: row index for annotation_list and instruction_search; import index for pe_info; character offset for strings, disassemble, decompile and type_info. Default: 0"`
-	MaxOutputChars int    `json:"max_output_chars,omitempty" jsonschema:"Maximum returned text characters for paged analysis output. Default: 32768, Max: 131072. Annotation writes require at least 256; large write results return a short success receipt."`
+	MaxOutputChars int    `json:"max_output_chars,omitempty" jsonschema:"Text cap (default 32768, max 131072). Annotation writes require at least 256 and may return a short receipt."`
 
 	// pattern_search parameters
 	Pattern string `json:"pattern,omitempty" jsonschema:"pattern_search: hex with ?? wildcards or byte regex with search_options.regex. strings: regex on printable runs."`
 
 	// instruction_search parameters
 	Mnemonic        string `json:"mnemonic,omitempty" jsonschema:"Assembly mnemonic for instruction_search, or p-code opcode for decompile_mode=pcode/dataflow."`
-	Register        string `json:"register,omitempty" jsonschema:"Optional explicit register operand filter such as R9D, EAX, or RCX. With displacement it also matches the base/index of that [reg+disp] operand, so register=RSP displacement=0xf8 finds [rsp+0xf8] (stack bases are otherwise skipped). For instruction_search. dataflow_search: inputs to keep, comma-separated, as arg3 or a register (its entry value); omit for every input. ret_search: sequences that change this register"`
+	Register        string `json:"register,omitempty" jsonschema:"instruction_search: explicit operand or base/index with displacement. Specify stack bases explicitly. dataflow_search: comma-separated inputs (arg3, RCX), default all. ret_search: changed register."`
 	Immediate       string `json:"immediate,omitempty" jsonschema:"Optional immediate value filter in hex or decimal, e.g. 0x327 or 807. For instruction_search"`
 	Displacement    string `json:"displacement,omitempty" jsonschema:"Memory displacement (hex or decimal) for [reg+offset]. instruction_search accepts up to 16 comma-separated alternatives, e.g. 0x10,0x20. dataflow_search takes one."`
-	TraceScope      string `json:"trace_scope,omitempty" jsonschema:"Value tracing scope: seeded (default; functions holding the value as an immediate or read-only constant) or all (every function, also values computed from other constants; slower). For instruction_search"`
+	TraceScope      string `json:"trace_scope,omitempty" jsonschema:"instruction_search: seeded (default) checks functions containing the constant. all includes computed values and is slower."`
 	TraceValues     *bool  `json:"trace_values,omitempty" jsonschema:"Trace the immediate through bounded function-local register and stack data flow and report matching call arguments. Default: true when immediate is set. For instruction_search"`
 	CallTarget      string `json:"call_target,omitempty" jsonschema:"Optional case-insensitive call target symbol/address substring, e.g. DeviceApi or 0x140002000. Requires immediate value tracing. Defaults findings to call. For instruction_search and dataflow_search"`
 	Findings        string `json:"findings,omitempty" jsonschema:"instruction_search: all (default), call (CALL/tail-call value arguments only), or producer (direct instructions and value producers only). dataflow_search: comma list of write, read, call, pass, return, compare, recursion (default all). ret_search: comma list of ret, jmp, call, sys terminators"`
@@ -90,13 +90,13 @@ type AnalyzeInput struct {
 	TargetVA    string `json:"target_va,omitempty" jsonschema:"Target address to find references to (hex or a symbol name), or inclusive range start when target_end_va is set. For xref operation."`
 	TargetEndVA string `json:"target_end_va,omitempty" jsonschema:"Inclusive xref end VA (hex) or rva:0x2000. Omit for an exact address."`
 	TargetText  string `json:"target_text,omitempty" jsonschema:"xref: find the stored strings containing this text (UTF-8 and UTF-16LE), then the references to each. Instead of target_va"`
-	Field       string `json:"field,omitempty" jsonschema:"xref: structure field as Class::member (offset from the PDB or DWARF; the class as decompile prints it or qualified); lists the functions that access it, confirmed by decompiling candidates. Instead of target_va"`
+	Field       string `json:"field,omitempty" jsonschema:"xref: Class::member from PDB or DWARF instead of target_va. Returns functions with confirmed field access."`
 
 	// type_info parameters
-	TypeName string `json:"type_name,omitempty" jsonschema:"type_info: struct/class/union/enum name as decompile prints it (Node) or qualified (geo::Rect), up to 16 comma-separated; prints members with offsets and enum values from the PDB or DWARF. struct_layout: one type to lay over va (default: the global at va)"`
+	TypeName string `json:"type_name,omitempty" jsonschema:"type_info: up to 16 comma-separated type names, optionally qualified (geo::Rect). struct_layout: one type at va, default the global's type."`
 
 	// Durable user annotations. Unexported rendering data is not part of MCP.
-	AnnotationsPath  string                `json:"annotations_path,omitempty" jsonschema:"SQLite annotation database to save/load. Default: user config dir/agent-tool/analysis-annotations.sqlite. Reads do not create a DB; annotation_set creates it."`
+	AnnotationsPath  string                `json:"annotations_path,omitempty" jsonschema:"Notes database. Defaults to agent-tool/analysis-annotations.sqlite under user config. Reads never create it."`
 	AnnotationID     string                `json:"annotation_id,omitempty" jsonschema:"Exact string ID from annotation_list/set. set partially updates that record; delete requires it. Both require expected_revision. Records are scoped to the binary SHA-256."`
 	Batch            []AnnotationBatchItem `json:"batch,omitempty" jsonschema:"annotation_batch: 1..32 set/delete items for this binary/database. Per-item receipts and conflicts; not an all-or-nothing transaction. Output budget must be at least 768*item_count+256."`
 	Evidence         []AnnotationEvidence  `json:"evidence,omitempty" jsonschema:"User-supplied supporting observations (max 16); source references are not fetched or automatically verified."`
@@ -111,7 +111,7 @@ type AnalyzeInput struct {
 	AnnotationStatus string                `json:"annotation_status,omitempty" jsonschema:"hypothesis (default on set), confirmed, or rejected. User assessment, not engine validation. Also a list filter."`
 	Line             int                   `json:"line,omitempty" jsonschema:"1-based C-body L number from decompile line_numbers=true. Required with code_hash for annotation_kind=decompile."`
 	CodeHash         string                `json:"code_hash,omitempty" jsonschema:"SHA-256 C snapshot from decompile line_numbers=true. Changed snapshots show needs_review instead of attaching to another line."`
-	Query            string                `json:"query,omitempty" jsonschema:"decompile dataflow: def #ID, uses #ID, value #ID, origin #ID or links. annotation_list: literal case-insensitive substring in label/comment/subject/provenance/evidence (SQLite case folding is ASCII), max 512 bytes. ret_search: case-insensitive substring of a sequence's instructions or effect, e.g. 'pop rcx' or 'rcx=stack'"`
+	Query            string                `json:"query,omitempty" jsonschema:"decompile dataflow: def #ID, uses #ID, value #ID, origin #ID or links. annotation_list: literal substring of label/comment/subject/provenance/evidence (ASCII case folding, max 512 bytes). ret_search: case-insensitive instruction or effect substring."`
 	LineNumbers      bool                  `json:"line_numbers,omitempty" jsonschema:"decompile: show C-body L numbers and code_hash for setting line annotations. Numbers exclude headers, notes and type definitions."`
 	annotations      map[string][]analysisAnnotation
 	annotationNotice string
@@ -122,16 +122,16 @@ type AnalyzeInput struct {
 	// call_graph parameters are reused from VA + Count fields above
 
 	// decompile parameters (also uses VA)
-	DecompileProfile bool   `json:"decompile_profile,omitempty" jsonschema:"decompile: include stage_us timings and session reuse for each function."`
-	DecompileMode    string `json:"decompile_mode,omitempty" jsonschema:"decompile: c (default), summary, cfg, pcode or dataflow. Use query for SSA values or calls in dataflow. See analyze/decompile."`
-	TimeoutSec       int    `json:"timeout_sec,omitempty" jsonschema:"Seconds before the decompile worker is killed. Default: 60, Max: 600. For decompile"`
-	PDBPath          string `json:"pdb_path,omitempty" jsonschema:"PDB for a PE image when it is not beside the binary (must match the image GUID); none disables PDB use. Used by decompile, function_at, follow_ptr, struct_layout, xref; other operations find the PDB automatically"`
-	PDBForce         bool   `json:"pdb_force,omitempty" jsonschema:"Load pdb_path even when its GUID does not match the image (relinked or patched build with the same code); output carries a warning. Requires pdb_path"`
-	IL2CPPSignatures string `json:"il2cpp_signatures,omitempty" jsonschema:"decompile: IL2CPP methodsigs.tsv, Il2CppDumper script.json, or global-metadata.dat. Windows x64 without debug info. Default: adjacent sidecars, then standard Unity metadata locations. Native metadata v39 extraction needs no external runtime; other versions require sidecars. none disables. Unknown/conflicting types stay unlocked. Verified class layouts supply virtual-slot types where receiver types propagate. Names are unchanged"`
+	DecompileProfile bool   `json:"decompile_profile,omitempty" jsonschema:"decompile: report stage_us and session_hit."`
+	DecompileMode    string `json:"decompile_mode,omitempty" jsonschema:"decompile: c (default), summary, cfg, pcode or dataflow. See analyze/decompile."`
+	TimeoutSec       int    `json:"timeout_sec,omitempty" jsonschema:"Decompile timeout in seconds (default 60, max 600)."`
+	PDBPath          string `json:"pdb_path,omitempty" jsonschema:"Matching PE PDB path or none to disable for decompile, function_at, follow_ptr, struct_layout and xref. Otherwise auto-detected."`
+	PDBForce         bool   `json:"pdb_force,omitempty" jsonschema:"Allow a GUID mismatch for explicit pdb_path. Names and types may be wrong."`
+	IL2CPPSignatures string `json:"il2cpp_signatures,omitempty" jsonschema:"decompile Windows x64 without debug info: methodsigs.tsv, script.json or global-metadata.dat v39. Auto-detected unless set to none."`
 	IL2CPPScript     string `json:"il2cpp_script,omitempty" jsonschema:"Alias for il2cpp_signatures"`
 	// AssumeBranches is the caller's knowledge of opaque predicates.
-	AssumeBranches string `json:"assume_branches,omitempty" jsonschema:"decompile: fix conditional jumps to one side before decompiling, e.g. 0x401a2c=fallthrough,0x401b10=taken (like patching jz to nop/jmp). Only for branches you confirmed (disassembly, runtime trace): the other side is not decompiled. A flow error lists candidates"`
-	NoReturnVerify bool   `json:"noreturn_verify,omitempty" jsonschema:"decompile: keep a callee returning when its own code reaches a ret, even if 3+ call sites look non-returning (Ghidra's vote). Use when the output ends right after a call that should return; the result notes such callees"`
+	AssumeBranches string `json:"assume_branches,omitempty" jsonschema:"decompile: confirmed jumps only, e.g. 0x401000=taken,0x401020=fallthrough. Omits the other paths."`
+	NoReturnVerify bool   `json:"noreturn_verify,omitempty" jsonschema:"decompile: recheck a callee when C stops at a call that should return."`
 }
 
 // Note: follow_ptr uses VA + Count, rtti_dump uses VA, struct_layout uses VA + Length
@@ -477,7 +477,7 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 func Register(server *mcp.Server) {
 	common.SafeAddYieldingTool(server, &mcp.Tool{
 		Name:        "analyze",
-		Description: `Inspect PE/ELF/Mach-O files without executing them. For x86/x64 PE/ELF, decompile returns C by default or use decompile_mode for summary, cfg, pcode or dataflow. Use disassemble with ranges for filtered x86 listings, instruction_search for operands and function_summary, pattern_search for bytes and pe_read for typed PE arrays. project manages reusable analysis. identify detects file format. pe_options selects PE tables. result_options filters, joins and groups JSON. result_store saves or exports results. Use va or rva. output_format=json returns rows and a result_id for paging or from_result. See agent_tool_help topic="analyze/<operation>".`,
+		Description: `Inspect PE, ELF and Mach-O files without execution. Start with identify. For x86/x64 PE and ELF use decompile for C, control flow or SSA. Use va or rva. output_format=json returns rows and a result_id for paging, filtering or reuse via from_result. See agent_tool_help topic="analyze/<operation>".`,
 	}, Handle)
 }
 

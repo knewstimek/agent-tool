@@ -69,7 +69,7 @@ var compactOperationShapes = map[string]map[string]operationShape{
 		"bin_diff":       {fields: []string{"operation", "file_path", "file_path_b", "pe_options", "max_results"}, required: []string{"operation", "file_path", "file_path_b"}},
 		"xref":           {fields: []string{"operation", "file_path", "target_va", "target_end_va", "target_text", "field", "max_results", "timeout_sec", "pdb_path", "pdb_force"}, required: []string{"operation", "file_path"}},
 		"function_at":    {fields: []string{"operation", "file_path", "va", "count", "pdb_path", "pdb_force"}, required: []string{"operation", "file_path", "va"}},
-		"decompile":      {fields: []string{"operation", "file_path", "va", "timeout_sec", "pdb_path", "pdb_force", "max_output_chars", "result_offset", "annotations_path", "line_numbers", "assume_branches", "noreturn_verify", "il2cpp_signatures"}, required: []string{"operation", "file_path", "va"}},
+		"decompile":      {fields: []string{"operation", "file_path", "va", "decompile_mode", "decompile_profile", "query", "mnemonic", "offset", "count", "timeout_sec", "pdb_path", "pdb_force", "max_output_chars", "result_offset", "annotations_path", "line_numbers", "assume_branches", "noreturn_verify", "il2cpp_signatures"}, required: []string{"operation", "file_path"}},
 		"annotation_set": {
 			fields:   []string{"operation", "file_path", "annotations_path", "annotation_id", "expected_revision", "annotation_patch", "evidence", "provenance", "anchor_text", "annotation_kind", "va", "rva", "label", "comment", "subject", "annotation_status", "line", "code_hash", "pdb_path", "pdb_force", "max_output_chars"},
 			required: []string{"operation", "file_path"},
@@ -240,6 +240,26 @@ func compactInputSchema(encoded []byte, tool, operation string) ([]byte, error) 
 		}
 		if tool == "analyze" && operation == "project" {
 			compactProjectFields(filtered)
+		}
+		if tool == "analyze" && operation == "decompile" {
+			for k, desc := range map[string]string{
+				"va":               "Up to 16 comma-separated function entries (hex or symbol).",
+				"rva":              "Image-relative hex entries instead of va.",
+				"from_result":      "Reuse up to 16 functions from a saved result on the same file.",
+				"query":            "dataflow: def #ID, uses #ID, value #ID, origin #ID or links.",
+				"mnemonic":         "P-code opcode for pcode or dataflow.",
+				"offset":           "First matching row per function (zero-based).",
+				"count":            "Rows per function for cfg, pcode or dataflow (default 512, max 4096).",
+				"pdb_path":         "Matching PE symbols, or none to disable.",
+				"annotations_path": "Notes database for C.",
+				"line_numbers":     "Include C line numbers and code_hash.",
+				"max_output_chars": "Limit output length.",
+				"result_offset":    "Continue text by character or saved JSON by row.",
+			} {
+				if prop, ok := filtered[k].(map[string]any); ok {
+					prop["description"] = desc
+				}
+			}
 		}
 		if operationProperty, ok := filtered["operation"].(map[string]any); ok {
 			copyProperty := make(map[string]any, len(operationProperty)+1)

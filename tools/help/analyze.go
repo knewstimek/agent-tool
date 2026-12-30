@@ -74,78 +74,38 @@ Read x86/x64 PE and ELF functions as C or query summaries, basic blocks, p-code 
   Missing flags do not prove correctness. decompile_profile=true shows stage_us
   (elapsed microseconds across attempts) and session_hit for reused dataflow.
 
-  Architecture, layout and calling convention come from the file (MSVC, gcc, Go ABI).
-  Names, prototypes, struct/enum types, globals and locals come from debug info;
-  the first source that applies wins:
-    PDB (PE): found via the image's RSDS record, then beside the image, and used
-      only when its GUID matches. pdb_path points elsewhere; pdb_path="none"
-      disables it; pdb_force=true loads a mismatching PDB (relinked or patched
-      image with the same code) and the output carries a warning.
-    DWARF: embedded in ELF and MinGW/Go PE images.
-    IL2CPP (Windows x64): il2cpp_signatures takes methodsigs.tsv, Il2CppDumper
-      script.json or global-metadata.dat (v39 is read natively, other versions
-      need an exported sidecar). Sidecars beside the binary and the standard
-      Unity metadata locations are found automatically; pass the path when
-      several metadata files exist or the image is stripped; "none" disables.
-      It adds signatures and proven virtual-slot types, never names. A
-      binary_sha256 header in the TSV must match the image. A sibling
-      il2cpp-types.json supplies class layouts (docs/il2cpp-types.md).
+  Inputs and symbols
+    va accepts up to 16 comma-separated entries (hex or symbol, including
+    qualified names). Use rva for image-relative hex entries.
+    PE uses a matching PDB from the debug record or beside the image.
+    Set pdb_path to override or "none" to disable. pdb_force=true accepts
+    a mismatched explicit PDB. Verify names and types before relying on them.
+    Embedded DWARF supplies types in ELF and MinGW/Go PE.
+    Windows x64 without debug info can use il2cpp_signatures (alias
+    il2cpp_script). Auto-detection checks adjacent files and Unity metadata.
+    Select methodsigs.tsv, script.json, global-metadata.dat v39 or "none".
+    Other versions need a sidecar. A TSV binary_sha256 must match the image.
+    Use type_info for truncated or nested types. line_numbers=true includes
+    C line labels and code_hash for annotation_set. annotations_path selects notes.
 
-  After each function come the definitions of the structs, unions and enums its
-  C names (member offsets, bitfields, base classes, enum values), up to 6000
-  characters and 32 members per type. For a type that was cut, or one reached
-  only through a member (Point in n->pos[0].x):
-    analyze(operation="type_info", file_path=..., type_name="Point, geo::Rect")
+  Interpreting incomplete output
+    Confirm uncertain starts with function_at. An interior x64 address may
+    resolve to the entry from unwind data. Ordinal_<n> indicates an unnamed import.
+    halt_baddata() marks an undecodable path. halt_missing() can mark a flow
+    restricted to unwind ranges. Check error_kind, failed_stage and partial.
+    partial.incomplete means there is no final block count.
+    For confirmed branch directions only, assume_branches accepts up to 256
+    comma-separated entries like "0x401000=taken,0x401020=fallthrough".
+    The other paths are omitted. Check warnings for unused assumptions.
+    If C stops at a call that should return, try noreturn_verify=true.
+    For a slow function retry it alone with timeout_sec=240 (default 60,
+    max 600). Automatic retries up to 100,000 instructions share the timeout.
+    Continue capped text with result_offset.
 
-  Large functions retry automatically up to 100,000 instructions. For a slow
-  function, request it alone with timeout_sec=240. The 2 GB heap limit and
-  timeout apply across retries. Calls reuse a loaded worker for 10 minutes.
-  Server environment: AGENT_TOOL_ANALYZE_THREADS sets the scan threads
-  (default NumCPU/4, between 2 and 4); AGENT_TOOL_NO_ANALYSIS_CACHE=1 disables
-  the on-disk cache of whole-binary scans.
-  Every function of a binary is a CLI job, not a tool call (minutes on a large
-  program). Run it in the background and read the file:
+  For a whole binary, run in the background and read the JSONL file.
     agent-tool decompile-all [-profile] [-j workers] [-timeout sec] [-pdb path [-pdb-force]]
         [-il2cpp-signatures path|none] [-limit n] [-o out.jsonl] <binary>
-  JSONL entries contain C or an error. Rerun to retry errors (raise -timeout
-  above 30 for timeouts). Failures show error_kind and, when available,
-  failed_stage and partial (counts and sample P-code). If partial.incomplete
-  is true, translation stopped before the block graph was available.
-
-  Reading the output:
-    Imported functions print by name, delay-loaded ones included. An import by
-      ordinal is named from the DLL beside the binary or in the Windows system
-      directory; Ordinal_<n> means that DLL is not on this host.
-    A va inside a function is moved to its start when x64 .pdata gives exact
-      extents; otherwise a note asks you to confirm the start with function_at.
-    halt_baddata(): that path ran into bytes that are no instruction; the rest
-      of the function is still valid.
-    "Function flow out of bounds: X flows to Y" + halt_missing(): obfuscated
-      flow (junk bytes behind opaque predicates) was cut at the function's
-      x64 .pdata extent; the rest prints.
-    "Flow exceeded maximum allowable instructions": the same cause without a
-      .pdata extent to cut at (x86, leaf functions); nothing prints.
-    For both, fix the branch directions a runtime trace or disassembly
-    established and retry:
-      analyze(operation="decompile", file_path=..., va="0x140012340",
-              assume_branches="0x140012375=taken,0x1400123a2=fallthrough")
-    Each listed conditional jump is treated as jmp / nop: the other side is not
-    decompiled, the C marks each one, and addresses no decompiled flow reached
-    are listed.
-    Output ending right after a call that should return, with a warning naming
-      the callee: it was judged non-returning from its call sites.
-      noreturn_verify=true keeps callees whose code reaches a ret returning.
-
-  Parameters:
-    va: function entry, hex or symbol (PDB names are qualified:
-        Player::TakeDamage); up to 16, comma-separated
-    pdb_path, pdb_force, il2cpp_signatures (alias il2cpp_script): see above
-    timeout_sec: worker time limit (default 60, max 600)
-    assume_branches: <hex address>=taken|fallthrough, comma-separated (max 256)
-    noreturn_verify: keep voted non-returning callees whose code reaches a ret returning
-    line_numbers: print C-body L numbers and code_hash (for annotation_set)
-    annotations_path: notes database to render (see annotation_set)
-    max_output_chars / result_offset: output cap and continuation
+  Rerun to retry errors. Increase -timeout above 30 for slow functions.
 
 ## type_info
 Print struct/class/union/enum definitions by name from the PDB or DWARF.
@@ -561,8 +521,7 @@ Find x86/x64 instructions by operand, trace constants into calls or list selecte
   can appear.
   trace_scope=seeded (default) traces only functions that hold the value;
   trace_scope=all also finds values computed from other constants (40*25, loop
-  counters) and is several times slower. Repeat searches on the same file are
-  served from a cache.
+  counters) and is slower.
 
   Parameters:
     mnemonic: MOV, ADD, CALL, ... (case-insensitive)
