@@ -40,9 +40,25 @@ Typical order:
   Also: imphash, rich_header, resource_info, dwarf_info, bin_diff
 
 ## decompile
-Decompile functions to C (x86/x64 PE and ELF; Gosleigh, a Go port of Ghidra's decompiler).
+Read x86/x64 PE and ELF functions as C or query summaries, basic blocks, p-code and dataflow.
   analyze(operation="decompile", file_path="/path/to/game.exe", va="0x140001000")
   analyze(operation="decompile", file_path="/path/to/libfoo.so", va="parse_header, 0x401230")
+
+  decompile_mode defaults to c. Only c accepts line_numbers.
+    summary  Static counts and up to 16 direct targets. Loads and stores include
+             implicit stack accesses. Counts do not imply runtime execution.
+    cfg      Basic block IDs, first and last op addresses and successor IDs.
+    pcode    Translated operations with byte widths.
+    dataflow Initial SSA operations. Match output to inputs by #ID within one
+             function. A trailing ? marks unresolved storage.
+  For pcode and dataflow, mnemonic selects one p-code opcode before paging.
+  Detail views take count (default 512, max 4096) and offset (zero-based
+  matching row per function). Continue with offset=next_start. JSON queries
+  apply to the collected window. Page saved rows with result_id/result_offset.
+  Example: analyze(operation="decompile", file_path=..., va="parse_header",
+    decompile_mode="dataflow", mnemonic="LOAD", output_format="json",
+    result_options={"select":["va","output","inputs"]})
+  Pass a summary's result_id as from_result to inspect its functions.
 
   Architecture, layout and calling convention come from the file (MSVC, gcc, Go ABI).
   Names, prototypes, struct/enum types, globals and locals come from debug info;

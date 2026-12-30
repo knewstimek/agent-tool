@@ -50,9 +50,10 @@ type decompileRequest struct {
 	AssumeBranches map[uint64]string `json:"assume_branches,omitempty"`
 	// NoReturnVerify keeps a callee returning when its own flow reaches a
 	// ret, overriding Ghidra's call-site vote (see discoverNoReturn).
-	NoReturnVerify  bool `json:"noreturn_verify,omitempty"`
-	MaxInstructions int  `json:"max_instructions,omitempty"`
-	MemLimitMB      int  `json:"mem_limit_mb"`
+	NoReturnVerify  bool          `json:"noreturn_verify,omitempty"`
+	MaxInstructions int           `json:"max_instructions,omitempty"`
+	Query           *decomp.Query `json:"query,omitempty"`
+	MemLimitMB      int           `json:"mem_limit_mb"`
 }
 
 // decompileLine is one JSON line of worker stdout. Lines are written as each
@@ -89,6 +90,7 @@ type decompileLine struct {
 	ErrorKind   string               `json:"error_kind,omitempty"` // input, load, engine, flow, panic, memory
 	FailedStage string               `json:"failed_stage,omitempty"`
 	Partial     *decomp.BuildPreview `json:"partial,omitempty"`
+	Inspection  *decomp.Inspection   `json:"inspection,omitempty"`
 	// Assumed are the assume_branches addresses applied in this function.
 	Assumed []uint64 `json:"assumed,omitempty"`
 	// Bounded is the .pdata extent the flow was limited to after the
@@ -189,7 +191,7 @@ func RunDecompileWorker(in io.Reader, out io.Writer) int {
 		t.useNoReturnVerify(req.NoReturnVerify)
 		for _, target := range req.Targets {
 			current.Store(target)
-			emit(t.decompileAssuming(target, req.MaxInstructions, false, assume))
+			emit(t.decompileAssuming(target, req.MaxInstructions, false, assume, req.Query))
 		}
 		current.Store("")
 		emit(decompileLine{Kind: "done"})
@@ -231,7 +233,7 @@ type decompileTarget struct {
 // decompile decompiles one target. ghidraFormat selects Ghidra's exact
 // layout, which only the golden measurement needs.
 func (t *decompileTarget) decompile(target string, maxInstr int, ghidraFormat bool) decompileLine {
-	return t.decompileAssuming(target, maxInstr, ghidraFormat, nil)
+	return t.decompileAssuming(target, maxInstr, ghidraFormat, nil, nil)
 }
 
 // decompileAssuming is decompile with conditional branches fixed to one
@@ -239,18 +241,18 @@ func (t *decompileTarget) decompile(target string, maxInstr int, ghidraFormat bo
 // directions are the caller's knowledge -- typically a runtime trace of an
 // obfuscated function -- since static analysis cannot tell an opaque
 // predicate in obfuscator-made code from a real branch with certainty.
-func (t *decompileTarget) decompileAssuming(target string, maxInstr int, ghidraFormat bool, assume map[uint64]branchassume.Direction) decompileLine {
-	line := t.decompileAttempt(target, maxInstr, ghidraFormat, assume)
+func (t *decompileTarget) decompileAssuming(target string, maxInstr int, ghidraFormat bool, assume map[uint64]branchassume.Direction, q *decomp.Query) decompileLine {
+	line := t.decompileAttempt(target, maxInstr, ghidraFormat, assume, q)
 	if maxInstr == 0 && line.ErrorKind == "flow" {
 		// Preserve the normal bounded retry and any explicit caller limit.
-		retry := t.decompileAttempt(target, 100_000, ghidraFormat, assume)
+		retry := t.decompileAttempt(target, 100_000, ghidraFormat, assume, q)
 		retry.Secs += line.Secs
 		return retry
 	}
 	return line
 }
 
-func (t *decompileTarget) decompileAttempt(target string, maxInstr int, ghidraFormat bool, assume map[uint64]branchassume.Direction) decompileLine {
+func (t *decompileTarget) decompileAttempt(target string, maxInstr int, ghidraFormat bool, assume map[uint64]branchassume.Direction, q *decomp.Query) decompileLine {
 	line := decompileLine{Kind: "result", Target: target}
 	entry, note, err := t.resolve(target)
 	if err != nil {
@@ -288,7 +290,20 @@ func (t *decompileTarget) decompileAttempt(target string, maxInstr int, ghidraFo
 		GhidraFormat:     ghidraFormat,
 	}
 	t.enhanced.Apply(&fn)
-	res, err := t.prog.Decompile(fn)
+	run := func() (*decomp.Result, error) {
+		if q == nil {
+			return t.prog.Decompile(fn)
+		}
+		report, e := t.prog.Inspect(fn, *q)
+		if e != nil {
+			return nil, e
+		}
+		line.Inspection = report
+		warnings := report.Warnings
+		report.Warnings = nil
+		return &decomp.Result{Warnings: warnings}, nil
+	}
+	res, err := run()
 	// A runaway flow (junk bytes behind opaque predicates) is retried inside
 	// the function's exact .pdata extent: x64 unwinding requires a function's
 	// code to lie in its own .pdata ranges, so flow leaving them is not this
@@ -303,7 +318,7 @@ func (t *decompileTarget) decompileAttempt(target string, maxInstr int, ghidraFo
 			}
 			first := assumed
 			fn.InstructionHooks = newHooks()
-			if bres, berr := t.prog.Decompile(fn); berr == nil || !errors.Is(berr, bridge.ErrTooManyInstructions) {
+			if bres, berr := run(); berr == nil || !errors.Is(berr, bridge.ErrTooManyInstructions) {
 				res, err, line.Bounded = bres, berr, ext
 			} else {
 				assumed = first // report the attempt whose error is returned
@@ -347,7 +362,7 @@ func (t *decompileTarget) decompileAttempt(target string, maxInstr int, ghidraFo
 	if w := t.votedNoReturnWarning(overrides); w != "" {
 		line.Warnings = append(line.Warnings, w)
 	}
-	if !ghidraFormat {
+	if !ghidraFormat && q == nil {
 		line.C = stripTypeDefinitions(line.C)
 		if t.host.debug != nil {
 			line.Types = typeSection(t.host.debug, line.C)

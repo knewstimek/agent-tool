@@ -39,7 +39,7 @@ type AnalyzeInput struct {
 
 	// disassemble / function_at / follow_ptr parameters
 	Ranges    []DisasmRange `json:"ranges,omitempty" jsonschema:"disassemble x86: 1-16 byte ranges (1 MiB total), each with offset or PE va/rva and length. Optional include/exclude regex and before context per range. Replaces top-level va/offset."`
-	Offset    int           `json:"offset,omitempty" jsonschema:"Byte offset to start from. Default: 0"`
+	Offset    int           `json:"offset,omitempty" jsonschema:"Byte offset or per-function matching row for cfg, pcode and dataflow. Default: 0"`
 	VA        string        `json:"va,omitempty" jsonschema:"Virtual address: hex (0x140001000) or a symbol name (export, import, PDB/DWARF function or global; name+0x10 adds an offset). For disassemble, function_at, call_graph, follow_ptr, rtti_dump, struct_layout, hexdump, dataflow_search. Preferred over offset+base_addr. For decompile: function entries, up to 16 comma-separated. For ret_search: hex image addresses, comma-separated, to decode from each."`
 	Count     int           `json:"count,omitempty" jsonschema:"Number of instructions (disassemble, with ranges: output rows per range) or depth (follow_ptr). Default: 50/4, Max: 1000/10. ret_search: instructions before the terminator, default 6 (max 10), with va 16 (max 32). For a large function, raise count or set stop_at_ret=true; if output hits the cap it prints a truncation note with a resume va to continue from."`
 	StopAtRet interface{}   `json:"stop_at_ret,omitempty" jsonschema:"Stop disassembly at function return (RET/RETF). Confirms boundary via INT3/NOP padding or new prologue. For disassemble only (default false)"`
@@ -73,7 +73,7 @@ type AnalyzeInput struct {
 	Pattern string `json:"pattern,omitempty" jsonschema:"pattern_search: hex with ?? wildcards or byte regex with search_options.regex. strings: regex on printable runs."`
 
 	// instruction_search parameters
-	Mnemonic        string `json:"mnemonic,omitempty" jsonschema:"Optional assembly mnemonic filter such as MOV, ADD, or CALL. For instruction_search"`
+	Mnemonic        string `json:"mnemonic,omitempty" jsonschema:"Assembly mnemonic for instruction_search, or p-code opcode for decompile_mode=pcode/dataflow."`
 	Register        string `json:"register,omitempty" jsonschema:"Optional explicit register operand filter such as R9D, EAX, or RCX. With displacement it also matches the base/index of that [reg+disp] operand, so register=RSP displacement=0xf8 finds [rsp+0xf8] (stack bases are otherwise skipped). For instruction_search. dataflow_search: inputs to keep, comma-separated, as arg3 or a register (its entry value); omit for every input. ret_search: sequences that change this register"`
 	Immediate       string `json:"immediate,omitempty" jsonschema:"Optional immediate value filter in hex or decimal, e.g. 0x327 or 807. For instruction_search"`
 	Displacement    string `json:"displacement,omitempty" jsonschema:"Memory displacement (hex or decimal) for [reg+offset]. instruction_search accepts up to 16 comma-separated alternatives, e.g. 0x10,0x20. dataflow_search takes one."`
@@ -122,6 +122,7 @@ type AnalyzeInput struct {
 	// call_graph parameters are reused from VA + Count fields above
 
 	// decompile parameters (also uses VA)
+	DecompileMode    string `json:"decompile_mode,omitempty" jsonschema:"decompile: c (default), summary, cfg, pcode or dataflow. See analyze/decompile."`
 	TimeoutSec       int    `json:"timeout_sec,omitempty" jsonschema:"Seconds before the decompile worker is killed. Default: 60, Max: 600. For decompile"`
 	PDBPath          string `json:"pdb_path,omitempty" jsonschema:"PDB for a PE image when it is not beside the binary (must match the image GUID); none disables PDB use. Used by decompile, function_at, follow_ptr, struct_layout, xref; other operations find the PDB automatically"`
 	PDBForce         bool   `json:"pdb_force,omitempty" jsonschema:"Load pdb_path even when its GUID does not match the image (relinked or patched build with the same code); output carries a warning. Requires pdb_path"`
@@ -204,6 +205,9 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 	}
 	if input.FunctionSummary != nil && op != "instruction_search" {
 		return errorResult("function_summary requires operation=instruction_search")
+	}
+	if input.DecompileMode != "" && op != "decompile" {
+		return errorResult("decompile_mode requires operation=decompile")
 	}
 	if input.Reads != nil && op != "pe_read" && op != "result_store" {
 		return errorResult("reads requires pe_read")

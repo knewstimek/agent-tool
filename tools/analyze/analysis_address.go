@@ -37,6 +37,12 @@ func analysisBase(path string) (uint64, bool) {
 }
 
 func prepareAnalysis(in *AnalyzeInput, op string, owner *mcp.ServerSession) (*analysisView, error) {
+	if op == "decompile" && in.DecompileMode != "" && !strings.EqualFold(in.DecompileMode, "c") {
+		// Inspection offsets index matching rows, not file addresses.
+		start := in.Offset
+		in.Offset = 0
+		defer func() { in.Offset = start }()
+	}
 	format := strings.ToLower(strings.TrimSpace(in.OutputFormat))
 	if format != "" && format != "text" && format != "json" {
 		return nil, fmt.Errorf("output_format must be text or json")

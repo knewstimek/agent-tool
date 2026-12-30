@@ -25,6 +25,10 @@ const (
 // opDecompile decompiles functions to C in a child worker process (see
 // DecompileWorkerArg) and formats the results.
 func opDecompile(ctx context.Context, input AnalyzeInput) (string, error) {
+	query, err := inspectionQuery(input)
+	if err != nil {
+		return "", err
+	}
 	targets := splitTargets(input.VA)
 	if len(targets) == 0 {
 		return "", fmt.Errorf("va is required: a function address in hex (0x140001000) or a symbol name; separate up to %d with commas", decompileMaxTargets)
@@ -51,8 +55,13 @@ func opDecompile(ctx context.Context, input AnalyzeInput) (string, error) {
 		input.IL2CPPScript = input.IL2CPPSignatures
 	}
 	req := decompileRequest{Path: input.FilePath, Targets: targets, MemLimitMB: decompileMemLimitMB, PDBPath: input.PDBPath, PDBForce: input.PDBForce, IL2CPPScript: input.IL2CPPScript, AssumeBranches: assume, NoReturnVerify: input.NoReturnVerify}
+	req.Query = query
 	start := time.Now()
 	lines, failure := runDecompileWorkerResuming(ctx, req, time.Duration(timeout)*time.Second)
+	if query != nil {
+		input.DecompileMode = query.View
+		return formatDecompile(input, targets, lines, failure, time.Since(start)), nil
+	}
 	input.annotations, input.annotationNotice, err = loadFunctionAnnotations(ctx, input, lines)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -167,40 +176,49 @@ func formatDecompile(input AnalyzeInput, targets []string, lines []decompileLine
 		return sb.String()
 	}
 
-	ok := 0
-	for _, r := range results {
-		if r.Error == "" {
-			ok++
+	if input.DecompileMode == "" || strings.EqualFold(input.DecompileMode, "c") {
+		ok := 0
+		for _, r := range results {
+			if r.Error == "" {
+				ok++
+			}
 		}
-	}
-	cached := ""
-	if load.Reused {
-		cached = ", binary already loaded"
-	}
-	fmt.Fprintf(&sb, "Decompiled %d/%d function(s) from %s (%s, %s) in %.1fs%s\n", ok, len(targets), base, load.Format, load.Spec, elapsed.Seconds(), cached)
-	fmt.Fprintf(&sb, "Host info from the file: %d known function starts (%d named), %d imports", load.KnownStarts, load.NamedStarts, load.Imports)
-	if load.HostTracked != "" {
-		fmt.Fprintf(&sb, ", %s", load.HostTracked)
-	}
-	sb.WriteString(".\n")
-	if load.PDB != "" {
-		fmt.Fprintf(&sb, "Debug info: %s (function names, prototypes, struct/enum types, global data and named locals applied). The structs/enums each function names follow it with member offsets and enum values; analyze type_info type_name=<T> prints any other.\n", load.PDB)
-		if load.PDBNote != "" {
-			fmt.Fprintf(&sb, "WARNING: PDB %s.\n", load.PDBNote)
+		cached := ""
+		if load.Reused {
+			cached = ", binary already loaded"
 		}
+		fmt.Fprintf(&sb, "Decompiled %d/%d function(s) from %s (%s, %s) in %.1fs%s\n", ok, len(targets), base, load.Format, load.Spec, elapsed.Seconds(), cached)
+		fmt.Fprintf(&sb, "Host info from the file: %d known function starts (%d named), %d imports", load.KnownStarts, load.NamedStarts, load.Imports)
+		if load.HostTracked != "" {
+			fmt.Fprintf(&sb, ", %s", load.HostTracked)
+		}
+		sb.WriteString(".\n")
+		if load.PDB != "" {
+			fmt.Fprintf(&sb, "Debug info: %s (function names, prototypes, struct/enum types, global data and named locals applied). The structs/enums each function names follow it with member offsets and enum values; analyze type_info type_name=<T> prints any other.\n", load.PDB)
+			if load.PDBNote != "" {
+				fmt.Fprintf(&sb, "WARNING: PDB %s.\n", load.PDBNote)
+			}
+		} else {
+			if load.PDBNote != "" {
+				fmt.Fprintf(&sb, "PDB: %s.\n", load.PDBNote)
+			}
+			if load.IL2CPPNote != "" {
+				fmt.Fprintf(&sb, "IL2CPP: %s.\n", load.IL2CPPNote)
+			} else if load.IL2CPPScript != "" {
+				fmt.Fprintf(&sb, "IL2CPP prototypes: %s, %d locked entries, %d unsupported/ambiguous or unmapped entries skipped. Unlocked signatures and local types are inferred; names are unchanged.\n", filepath.Base(load.IL2CPPScript), load.IL2CPPLocked, load.IL2CPPSkipped)
+			} else {
+				sb.WriteString("No debug types or prototypes are applied: parameter/local types and callee signatures are inferred by the decompiler (Ghidra-equivalent core), so treat names like param_1/local_10 and undefined types as recovered, not declared.\n")
+			}
+		}
+
 	} else {
 		if load.PDBNote != "" {
-			fmt.Fprintf(&sb, "PDB: %s.\n", load.PDBNote)
+			fmt.Fprintln(&sb, "PDB:", load.PDBNote)
 		}
 		if load.IL2CPPNote != "" {
-			fmt.Fprintf(&sb, "IL2CPP: %s.\n", load.IL2CPPNote)
-		} else if load.IL2CPPScript != "" {
-			fmt.Fprintf(&sb, "IL2CPP prototypes: %s, %d locked entries, %d unsupported/ambiguous or unmapped entries skipped. Unlocked signatures and local types are inferred; names are unchanged.\n", filepath.Base(load.IL2CPPScript), load.IL2CPPLocked, load.IL2CPPSkipped)
-		} else {
-			sb.WriteString("No debug types or prototypes are applied: parameter/local types and callee signatures are inferred by the decompiler (Ghidra-equivalent core), so treat names like param_1/local_10 and undefined types as recovered, not declared.\n")
+			fmt.Fprintln(&sb, "IL2CPP:", load.IL2CPPNote)
 		}
 	}
-
 	if assume, _ := parseAssumeBranches(input.AssumeBranches); len(assume) != 0 {
 		used := map[uint64]bool{}
 		for _, r := range results {
@@ -229,6 +247,9 @@ func formatDecompile(input AnalyzeInput, targets []string, lines []decompileLine
 		row := resultRow{"kind": "error", "target": t}
 		sb.WriteString("\n")
 		switch {
+		case have && r.Error == "" && r.Inspection != nil:
+			renderInspection(&sb, input, r)
+			continue
 		case have && r.Error == "":
 			fmt.Fprintf(&sb, "// %s @ 0x%x (%.2fs)\n", r.Name, r.Entry, r.Secs)
 			if r.Note != "" {
