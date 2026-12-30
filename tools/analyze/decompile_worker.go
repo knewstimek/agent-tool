@@ -79,14 +79,16 @@ type decompileLine struct {
 	Starts        []string `json:"starts,omitempty"`
 
 	// result (and fatal: the target that was running)
-	Target    string   `json:"target,omitempty"`
-	Entry     uint64   `json:"entry,omitempty"`
-	Name      string   `json:"name,omitempty"`
-	Note      string   `json:"note,omitempty"`
-	C         string   `json:"c,omitempty"`
-	Types     string   `json:"types,omitempty"` // definitions of the debug types C names
-	Warnings  []string `json:"warnings,omitempty"`
-	ErrorKind string   `json:"error_kind,omitempty"` // input, load, engine, flow, panic, memory
+	Target      string               `json:"target,omitempty"`
+	Entry       uint64               `json:"entry,omitempty"`
+	Name        string               `json:"name,omitempty"`
+	Note        string               `json:"note,omitempty"`
+	C           string               `json:"c,omitempty"`
+	Types       string               `json:"types,omitempty"` // definitions of the debug types C names
+	Warnings    []string             `json:"warnings,omitempty"`
+	ErrorKind   string               `json:"error_kind,omitempty"` // input, load, engine, flow, panic, memory
+	FailedStage string               `json:"failed_stage,omitempty"`
+	Partial     *decomp.BuildPreview `json:"partial,omitempty"`
 	// Assumed are the assume_branches addresses applied in this function.
 	Assumed []uint64 `json:"assumed,omitempty"`
 	// Bounded is the .pdata extent the flow was limited to after the
@@ -312,6 +314,10 @@ func (t *decompileTarget) decompileAssuming(target string, maxInstr int, ghidraF
 	}
 	if err != nil {
 		line.ErrorKind = "engine"
+		var failure *decomp.Failure
+		if errors.As(err, &failure) {
+			line.FailedStage, line.Partial = failure.Stage, failure.Partial
+		}
 		msg := err.Error()
 		if errors.Is(err, bridge.ErrTooManyInstructions) {
 			line.ErrorKind = "flow"

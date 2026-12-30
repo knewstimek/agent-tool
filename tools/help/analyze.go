@@ -79,9 +79,9 @@ Decompile functions to C (x86/x64 PE and ELF; Gosleigh, a Go port of Ghidra's de
   program). Run it in the background and read the file:
     agent-tool decompile-all [-j workers] [-timeout sec] [-pdb path [-pdb-force]]
         [-il2cpp-signatures path|none] [-limit n] [-o out.jsonl] <binary>
-  One JSON object per line: {"entry","name","c","secs"} or {"entry","error"};
-  rerunning resumes an existing output file and retries its error entries, so
-  rerun with a larger -timeout (default 30) for the ones that timed out.
+  JSONL entries contain C or an error. Rerun to retry errors (raise -timeout
+  above 30 for timeouts). Failures show error_kind and, when available,
+  failed_stage and partial (block and instruction counts, sample P-code).
 
   Reading the output:
     Imported functions print by name, delay-loaded ones included. An import by

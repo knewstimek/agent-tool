@@ -7,11 +7,15 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
+	"slices"
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/knewstimek/gosleigh/pkg/decomp"
 )
 
 // DecompileAllArg is the CLI subcommand that decompiles every known
@@ -22,11 +26,14 @@ const DecompileAllArg = "decompile-all"
 
 // corpusEntry is one line of the corpus file.
 type corpusEntry struct {
-	Entry string  `json:"entry"` // hex VA
-	Name  string  `json:"name,omitempty"`
-	C     string  `json:"c,omitempty"`
-	Error string  `json:"error,omitempty"`
-	Secs  float64 `json:"secs,omitempty"`
+	Entry       string               `json:"entry"` // hex VA
+	Name        string               `json:"name,omitempty"`
+	C           string               `json:"c,omitempty"`
+	Error       string               `json:"error,omitempty"`
+	ErrorKind   string               `json:"error_kind,omitempty"`
+	FailedStage string               `json:"failed_stage,omitempty"`
+	Partial     *decomp.BuildPreview `json:"partial,omitempty"`
+	Secs        float64              `json:"secs,omitempty"`
 }
 
 // RunDecompileAll is the decompile-all subcommand. It returns the exit code.
@@ -126,6 +133,7 @@ func RunDecompileAll(args []string, stderr io.Writer) int {
 
 	var mu sync.Mutex
 	written, failed := 0, 0
+	counts := map[string]int{}
 	write := func(e corpusEntry) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -134,6 +142,11 @@ func RunDecompileAll(args []string, stderr io.Writer) int {
 		written++
 		if e.Error != "" {
 			failed++
+			key := e.ErrorKind
+			if e.FailedStage != "" {
+				key += "/" + e.FailedStage
+			}
+			counts[key]++
 		}
 		if written%500 == 0 {
 			w.Flush()
@@ -183,6 +196,9 @@ func RunDecompileAll(args []string, stderr io.Writer) int {
 	w.Flush()
 	fmt.Fprintf(stderr, "done: %d written (%d failed) in %s -> %s\n", written, failed, time.Since(start).Round(time.Second), *out)
 	if failed > 0 {
+		for _, key := range slices.Sorted(maps.Keys(counts)) {
+			fmt.Fprintf(stderr, "  %s: %d\n", key, counts[key])
+		}
 		fmt.Fprintf(stderr, "%d entries have \"error\" instead of \"c\". Rerun with a larger -timeout to retry only those, or decompile one with analyze decompile timeout_sec (max %d)\n", failed, decompileMaxTimeout)
 	}
 	if ctx.Err() != nil {
@@ -202,7 +218,7 @@ func corpusBatch(ctx context.Context, req decompileRequest, vas []uint64, perFun
 		req.Targets[i] = fmt.Sprintf("0x%x", va)
 	}
 	req.MemLimitMB = decompileMemLimitMB
-	lines, failure := runDecompileWorker(ctx, req, time.Duration(perFunc*len(vas))*time.Second)
+	lines, failure := decompileRunner(ctx, req, time.Duration(perFunc*len(vas))*time.Second)
 	for _, l := range lines {
 		if l.Kind != "result" || n >= len(vas) {
 			continue
@@ -210,6 +226,7 @@ func corpusBatch(ctx context.Context, req decompileRequest, vas []uint64, perFun
 		e := corpusEntry{Entry: req.Targets[n], Name: l.Name, C: l.C, Secs: l.Secs}
 		if l.Error != "" {
 			e.Error = l.ErrorKind + ": " + l.Error
+			e.ErrorKind, e.FailedStage, e.Partial = l.ErrorKind, l.FailedStage, l.Partial
 		}
 		write(e)
 		n++
@@ -220,20 +237,28 @@ func corpusBatch(ctx context.Context, req decompileRequest, vas []uint64, perFun
 				return n, true
 			}
 			t := req.Targets[n]
-			write(corpusEntry{Entry: t, Error: failure + ". Rerun decompile-all with a larger -timeout to retry the error entries. " + decompileSuggestion("timeout", t)})
+			write(corpusEntry{Entry: t, ErrorKind: workerFailureKind(failure), Error: failure + ". Rerun decompile-all with a larger -timeout to retry the error entries. " + decompileSuggestion("timeout", t)})
 			return n + 1, false
 		}
-		// Results missing without a failure: the worker reported a fatal
-		// error for the whole request (the binary did not load). Retrying
-		// would loop, so the rest are recorded with that error.
+		// A fatal on one target leaves later entries pending. A load
+		// failure applies to the whole request and must not loop.
 		msg := "no result from the decompile worker"
+		kind := "worker"
 		for _, l := range lines {
 			if l.Kind == "fatal" {
+				kind = l.ErrorKind
 				msg = l.ErrorKind + ": " + l.Error
+				if kind == "memory" && l.Target != req.Targets[n] && len(vas) > 1 {
+					return n, true
+				}
+				if l.Target == req.Targets[n] {
+					write(corpusEntry{Entry: l.Target, ErrorKind: kind, Error: msg})
+					return n + 1, false
+				}
 			}
 		}
 		for ; n < len(vas); n++ {
-			write(corpusEntry{Entry: req.Targets[n], Error: msg})
+			write(corpusEntry{Entry: req.Targets[n], ErrorKind: kind, Error: msg})
 		}
 	}
 	return n, false

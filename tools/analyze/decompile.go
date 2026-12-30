@@ -226,6 +226,7 @@ func formatDecompile(input AnalyzeInput, targets []string, lines []decompileLine
 	for _, t := range targets {
 		start := sb.Len()
 		r, have := results[t]
+		row := resultRow{"kind": "error", "target": t}
 		sb.WriteString("\n")
 		switch {
 		case have && r.Error == "":
@@ -265,18 +266,37 @@ func formatDecompile(input AnalyzeInput, targets []string, lines []decompileLine
 			}
 		case have:
 			fmt.Fprintf(&sb, "// %s: %s error: %s\n", t, r.ErrorKind, r.Error)
+			row["error_kind"] = r.ErrorKind
+			if r.FailedStage != "" {
+				row["failed_stage"] = r.FailedStage
+				fmt.Fprintf(&sb, "// failed_stage=%s\n", r.FailedStage)
+			}
+			if p := r.Partial; p != nil {
+				row["partial"] = p
+				if input.view == nil {
+					fmt.Fprintf(&sb, "// partial build: %d instructions, %d blocks\n", p.Instructions, p.Blocks)
+					for _, w := range p.Warnings {
+						fmt.Fprintf(&sb, "// warning: %s\n", w)
+					}
+					for _, op := range p.Pcode {
+						fmt.Fprintf(&sb, "// P-code sample %s\n", op)
+					}
+				}
+			}
 			if s := decompileSuggestion(r.ErrorKind, t); s != "" {
 				sb.WriteString("// " + s + "\n")
 			}
 
 		case fatals[t].Kind != "":
 			f := fatals[t]
+			row["error_kind"] = f.ErrorKind
 			fmt.Fprintf(&sb, "// %s: %s error: %s\n", t, f.ErrorKind, f.Error)
 			if s := decompileSuggestion(f.ErrorKind, t); s != "" {
 				sb.WriteString("// " + s + "\n")
 			}
 		default:
 			reason := failure
+			row["error_kind"] = workerFailureKind(reason)
 			if fatal != nil {
 				reason = fmt.Sprintf("worker stopped while decompiling %s (%s)", fatal.Target, fatal.Error)
 			}
@@ -287,7 +307,7 @@ func formatDecompile(input AnalyzeInput, targets []string, lines []decompileLine
 			sb.WriteString("// " + decompileSuggestion("timeout", t) + "\n")
 		}
 		if v := input.view; v != nil {
-			v.addText(resultRow{"kind": "error", "target": t}, "message", sb.String()[start:])
+			v.addText(row, "message", sb.String()[start:])
 		}
 	}
 	if input.view != nil {
@@ -298,6 +318,16 @@ func formatDecompile(input AnalyzeInput, targets []string, lines []decompileLine
 	// re-decompiles in well under a second: a function larger than the
 	// output cap can still be read whole.
 	return pageOutput(sb.String(), input.ResultOffset, input.MaxOutputChars, "decompile")
+}
+
+func workerFailureKind(reason string) string {
+	if strings.HasPrefix(reason, "timed out after ") {
+		return "timeout"
+	}
+	if reason == "cancelled by the client" {
+		return "cancelled"
+	}
+	return "worker"
 }
 
 func decompileSuggestion(kind, target string) string {

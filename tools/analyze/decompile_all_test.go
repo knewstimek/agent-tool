@@ -3,12 +3,77 @@ package analyze
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/knewstimek/gosleigh/pkg/decomp"
 )
+
+func TestDecompileBuildFailureCounts(t *testing.T) {
+	old := decompileRunner
+	defer func() { decompileRunner = old }()
+	decompileRunner = func(ctx context.Context, req decompileRequest, d time.Duration) ([]decompileLine, string) {
+		req.MaxInstructions = 1
+		return old(ctx, req, d)
+	}
+	out := filepath.Join(t.TempDir(), "failed.jsonl")
+	var log bytes.Buffer
+	if code := RunDecompileAll([]string{"-j", "1", "-limit", "4", "-o", out, filepath.Join("testdata", "pdb", "fixture_x64.exe")}, &log); code != 0 {
+		t.Fatal(log.String())
+	}
+	data, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := bytes.Count(data, []byte(`"failed_stage":"build"`))
+	if n == 0 || !strings.Contains(log.String(), fmt.Sprintf("flow/build: %d", n)) || bytes.Contains(data, []byte(`"partial":`)) {
+		t.Fatalf("unexpected failures: %s\n%s", log.String(), data)
+	}
+}
+
+func TestDecompileFailureDiagnostics(t *testing.T) {
+	preview := &decomp.BuildPreview{Instructions: 12, Blocks: 3, Pcode: []string{"0x10: COPY"}}
+	lines := []decompileLine{
+		{Kind: "load"},
+		{Kind: "result", Target: "0x10", ErrorKind: "engine", Error: "failed", FailedStage: "print", Partial: preview},
+		{Kind: "fatal", Target: "0x20", ErrorKind: "memory", Error: "limit"},
+	}
+	targets := []string{"0x10", "0x20", "0x30"}
+	out := formatDecompile(AnalyzeInput{}, targets, lines, "", 0)
+	for _, want := range []string{"failed_stage=print", "12 instructions, 3 blocks", "0x10: COPY"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %s in %s", want, out)
+		}
+	}
+	v := &analysisView{}
+	formatDecompile(AnalyzeInput{view: v}, targets, lines, "", 0)
+	var row corpusEntry
+	for _, raw := range v.rows {
+		if bytes.Contains(raw, []byte(`"failed_stage"`)) {
+			if err := json.Unmarshal(raw, &row); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if row.FailedStage != "print" || row.Partial == nil || row.Partial.Blocks != 3 || row.ErrorKind != "engine" {
+		t.Fatalf("bad JSON: %+v", row)
+	}
+
+	old := decompileRunner
+	defer func() { decompileRunner = old }()
+	decompileRunner = func(context.Context, decompileRequest, time.Duration) ([]decompileLine, string) { return lines, "" }
+	var entries []corpusEntry
+	n, isolate := corpusBatch(context.Background(), decompileRequest{}, []uint64{16, 32, 48}, 1, func(e corpusEntry) { entries = append(entries, e) })
+	if n != 2 || isolate || len(entries) != 2 || entries[0].Partial != preview || entries[0].FailedStage != "print" || entries[1].ErrorKind != "memory" {
+		t.Fatalf("unexpected batch %d %v %+v", n, isolate, entries)
+	}
+}
 
 // decompile-all writes one entry per function and resumes a partial file
 // without repeating the functions it already holds.
