@@ -45,14 +45,53 @@ func TestInspectionSession(t *testing.T) {
 	}
 	q.Flow = "links"
 	run()
-	if d.flow != nil {
+	if d.flow != nil || d.links == nil {
 		t.Fatal("links retained initial graph")
 	}
+	q.Opcode = "RETURN"
+	if !run().SessionHit || builds != 3 {
+		t.Fatal("links not reused")
+	}
+	q.Opcode = ""
 	q.Flow = ""
 	run()
 	l := d.decompileAssuming("use_node", 1, false, nil, &q)
 	if l.ErrorKind != "flow" || l.Partial == nil || !l.Partial.Incomplete || d.flow != nil {
 		t.Fatalf("explicit limit ignored: %+v", l)
+	}
+}
+
+func TestDecompileProfile(t *testing.T) {
+	if !retainFlow(300, 199<<20) || retainFlow(300, 200<<20) {
+		t.Fatal("heap budget")
+	}
+	in := AnalyzeInput{FilePath: filepath.Join("testdata", "pdb", "fixture_x64.exe"), Operation: "decompile", VA: "use_node", DecompileProfile: true}
+	for _, mode := range []string{"c", "summary", "dataflow"} {
+		in.DecompileMode = mode
+		p := jsonAnalysis(t, in)
+		ok := false
+		for _, raw := range p.Rows {
+			var r struct {
+				Stage  map[string]int64 `json:"stage_us"`
+				Review []string         `json:"review_reasons"`
+			}
+			if err := json.Unmarshal(raw, &r); err != nil {
+				t.Fatal(err)
+			}
+			if len(r.Stage) == 0 {
+				continue
+			}
+			if _, found := r.Stage["build"]; !found {
+				t.Fatalf("%s missing stage: %v", mode, r.Stage)
+			}
+			if mode == "summary" && (!strings.Contains(string(raw), `"confidence":"limited"`) || !strings.Contains(strings.Join(r.Review, ","), "unresolved_jumps")) {
+				t.Fatal("missing review reason")
+			}
+			ok = true
+		}
+		if !ok {
+			t.Fatalf("no timing for %s", mode)
+		}
 	}
 }
 

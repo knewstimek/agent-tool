@@ -122,6 +122,7 @@ type AnalyzeInput struct {
 	// call_graph parameters are reused from VA + Count fields above
 
 	// decompile parameters (also uses VA)
+	DecompileProfile bool   `json:"decompile_profile,omitempty" jsonschema:"decompile: include stage_us timings and session reuse for each function."`
 	DecompileMode    string `json:"decompile_mode,omitempty" jsonschema:"decompile: c (default), summary, cfg, pcode or dataflow. Use query for SSA values or calls in dataflow. See analyze/decompile."`
 	TimeoutSec       int    `json:"timeout_sec,omitempty" jsonschema:"Seconds before the decompile worker is killed. Default: 60, Max: 600. For decompile"`
 	PDBPath          string `json:"pdb_path,omitempty" jsonschema:"PDB for a PE image when it is not beside the binary (must match the image GUID); none disables PDB use. Used by decompile, function_at, follow_ptr, struct_layout, xref; other operations find the PDB automatically"`
@@ -205,6 +206,9 @@ func handleAnalysis(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 	}
 	if input.FunctionSummary != nil && op != "instruction_search" {
 		return errorResult("function_summary requires operation=instruction_search")
+	}
+	if input.DecompileProfile && op != "decompile" {
+		return errorResult("decompile_profile requires operation=decompile")
 	}
 	if input.DecompileMode != "" && op != "decompile" {
 		return errorResult("decompile_mode requires operation=decompile")

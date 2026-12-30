@@ -56,6 +56,7 @@ func opDecompile(ctx context.Context, input AnalyzeInput) (string, error) {
 	}
 	req := decompileRequest{Path: input.FilePath, Targets: targets, MemLimitMB: decompileMemLimitMB, PDBPath: input.PDBPath, PDBForce: input.PDBForce, IL2CPPScript: input.IL2CPPScript, AssumeBranches: assume, NoReturnVerify: input.NoReturnVerify}
 	req.Query = query
+	req.Profile = input.DecompileProfile
 	start := time.Now()
 	lines, failure := runDecompileWorkerResuming(ctx, req, time.Duration(timeout)*time.Second)
 	if query != nil {
@@ -260,6 +261,9 @@ func formatDecompile(input AnalyzeInput, targets []string, lines []decompileLine
 			continue
 		case have && r.Error == "":
 			fmt.Fprintf(&sb, "// %s @ 0x%x (%.2fs)\n", r.Name, r.Entry, r.Secs)
+			if input.view == nil {
+				r.diagnostics(nil, &sb)
+			}
 			if r.Note != "" {
 				fmt.Fprintf(&sb, "// note: %s\n", r.Note)
 			}
@@ -279,6 +283,7 @@ func formatDecompile(input AnalyzeInput, targets []string, lines []decompileLine
 			code := renderAnnotatedC(r.C, input.annotations[fmt.Sprintf("%016x", r.Entry)], input.LineNumbers)
 			if v := input.view; v != nil {
 				row := resultRow{"kind": "function", "name": r.Name, "target": t}
+				r.diagnostics(row, nil)
 				v.address(row, "", r.Entry)
 				if r.Note != "" || len(r.Warnings) > 0 || len(r.Bounded) > 0 || len(r.Assumed) > 0 {
 					v.addText(resultRow{"kind": "notes", "target": t}, "text", sb.String()[start:])
@@ -298,6 +303,11 @@ func formatDecompile(input AnalyzeInput, targets []string, lines []decompileLine
 				r = fatals[t]
 			}
 			fmt.Fprintf(&sb, "// %s: %s error: %s\n", t, r.ErrorKind, r.Error)
+			if input.view == nil {
+				r.diagnostics(nil, &sb)
+			} else {
+				r.diagnostics(row, nil)
+			}
 			row["error_kind"] = r.ErrorKind
 			if r.FailedStage != "" {
 				row["failed_stage"] = r.FailedStage

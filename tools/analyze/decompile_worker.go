@@ -38,6 +38,7 @@ const DecompileWorkerArg = "__decompile-worker"
 
 // decompileRequest is the worker's stdin: one JSON object.
 type decompileRequest struct {
+	Profile  bool   `json:"profile,omitempty"`
 	Progress bool   `json:"progress,omitempty"`
 	Path     string `json:"path"`
 	// PDBPath overrides where the PE's PDB is looked for; "none" disables it.
@@ -61,7 +62,9 @@ type decompileRequest struct {
 // step finishes, so the server keeps the results of the functions that
 // completed before a timeout or a kill.
 type decompileLine struct {
-	Kind string `json:"kind"` // "load", "result", "fatal" or "done" (end of a request)
+	StageUS    map[string]int64 `json:"stage_us,omitempty"`
+	SessionHit bool             `json:"session_hit,omitempty"`
+	Kind       string           `json:"kind"` // "load", "result", "fatal" or "done" (end of a request)
 
 	// load
 	Format        string   `json:"format,omitempty"`
@@ -119,6 +122,7 @@ func RunDecompileWorker(in io.Reader, out io.Writer) int {
 	var current atomic.Value // target being decompiled, for the memory report
 	current.Store("")
 	var t *decompileTarget
+	var workerMB int
 	var loaded, loadNote string // what t was loaded from
 	var loadLine decompileLine
 	var pdbFile, pdbID string
@@ -137,6 +141,7 @@ func RunDecompileWorker(in io.Reader, out io.Writer) int {
 			if req.MemLimitMB <= 0 {
 				req.MemLimitMB = decompileMemLimitMB
 			}
+			workerMB = req.MemLimitMB
 			limit := uint64(req.MemLimitMB) << 20
 			// The soft limit makes the GC work harder near the cap; the
 			// watchdog is the hard stop, because a runaway rule loop keeps
@@ -165,6 +170,7 @@ func RunDecompileWorker(in io.Reader, out io.Writer) int {
 				continue
 			}
 			t, loaded, loadNote = nt, key, ""
+			t.workerMB = workerMB
 			pdbFile, pdbID = "", ""
 			if pi, ok := t.host.debug.(*pdbInfo); ok && pi != nil {
 				pdbFile, pdbID = pi.path, fileIdentity(pi.path)
@@ -203,7 +209,7 @@ func RunDecompileWorker(in io.Reader, out io.Writer) int {
 				}
 				t.progress("resolve", nil)
 			}
-			emit(t.decompileAssuming(target, req.MaxInstructions, false, assume, req.Query))
+			emit(t.runTarget(target, req, assume))
 			t.progress = nil
 		}
 		current.Store("")
@@ -213,6 +219,10 @@ func RunDecompileWorker(in io.Reader, out io.Writer) int {
 
 // decompileTarget is a loaded binary ready to decompile.
 type decompileTarget struct {
+	workerMB    int
+	links       *decomp.FlowSession
+	largeEntry  uint64
+	largeKnown  bool
 	progress    func(string, *decomp.BuildPreview)
 	flow        *decomp.FlowSession
 	flowEntry   uint64
@@ -258,17 +268,26 @@ func (t *decompileTarget) decompile(target string, maxInstr int, ghidraFormat bo
 // obfuscated function -- since static analysis cannot tell an opaque
 // predicate in obfuscator-made code from a real branch with certainty.
 func (t *decompileTarget) decompileAssuming(target string, maxInstr int, ghidraFormat bool, assume map[uint64]branchassume.Direction, q *decomp.Query) decompileLine {
-	line := t.decompileAttempt(target, maxInstr, ghidraFormat, assume, q)
+	automatic := maxInstr == 0
+	if automatic && t.largeKnown && len(assume) == 0 {
+		if entry, _, err := t.resolve(target); err == nil && entry == t.largeEntry {
+			maxInstr = 100_000
+		}
+	}
+	line := t.decompileAttempt(target, maxInstr, ghidraFormat, assume, q, automatic)
 	if maxInstr == 0 && line.ErrorKind == "flow" {
 		// Preserve the normal bounded retry and any explicit caller limit.
-		retry := t.decompileAttempt(target, 100_000, ghidraFormat, assume, q)
+		retry := t.decompileAttempt(target, 100_000, ghidraFormat, assume, q, true)
+		if retry.Error == "" && len(assume) == 0 && len(retry.Bounded) == 0 {
+			t.largeKnown, t.largeEntry = true, retry.Entry
+		}
 		retry.Secs += line.Secs
 		return retry
 	}
 	return line
 }
 
-func (t *decompileTarget) decompileAttempt(target string, maxInstr int, ghidraFormat bool, assume map[uint64]branchassume.Direction, q *decomp.Query) decompileLine {
+func (t *decompileTarget) decompileAttempt(target string, maxInstr int, ghidraFormat bool, assume map[uint64]branchassume.Direction, q *decomp.Query, automatic bool) decompileLine {
 	line := decompileLine{Kind: "result", Target: target}
 	entry, note, err := t.resolve(target)
 	if err != nil {
@@ -276,9 +295,9 @@ func (t *decompileTarget) decompileAttempt(target string, maxInstr int, ghidraFo
 		return line
 	}
 	line.Entry, line.Note = entry, note
-	cacheable := q != nil && q.InitialFlow() && maxInstr == 0 && len(assume) == 0 && !ghidraFormat
+	cacheable := q != nil && q.View == "dataflow" && automatic && len(assume) == 0 && !ghidraFormat
 	if !cacheable || t.flowEntry != entry {
-		t.flow = nil
+		t.flow, t.links = nil, nil
 	}
 	start := time.Now()
 	_, short := displayParts(t.host.funcs[entry])
@@ -318,21 +337,25 @@ func (t *decompileTarget) decompileAttempt(target string, maxInstr int, ghidraFo
 		var report *decomp.Inspection
 		var e error
 		if cacheable && len(fn.FlowBounds) == 0 {
-			session := t.flow
-			t.flow = nil
+			slot, prepare := &t.flow, t.prog.PrepareFlow
+			if !q.InitialFlow() {
+				slot, prepare = &t.links, t.prog.PrepareLinks
+			}
+			session := *slot
+			t.flow, t.links = nil, nil
+			line.SessionHit = session != nil
 			if session == nil {
-				session, e = t.prog.PrepareFlow(fn)
+				session, e = prepare(fn)
 				if e != nil {
 					return nil, e
 				}
 			}
-			preview := session.Preview()
 			if t.progress != nil {
-				t.progress("query", preview)
+				t.progress("query", session.Preview())
 			}
 			report, e = session.Inspect(*q)
-			if e == nil && preview.Instructions <= 8192 {
-				t.flow, t.flowEntry = session, entry
+			if e == nil && retainFlow(t.workerMB, heapObjects()) {
+				*slot, t.flowEntry = session, entry
 			}
 		} else {
 			report, e = t.prog.Inspect(fn, *q)
@@ -782,7 +805,7 @@ func (t *decompileTarget) findNoReturn() {
 // first use; the call sites are already cached).
 func (t *decompileTarget) useNoReturnVerify(on bool) {
 	if t.noRetVerify != on {
-		t.flow = nil
+		t.flow, t.links, t.largeKnown = nil, nil, false
 	}
 	t.noRetVerify = on
 	if !on {

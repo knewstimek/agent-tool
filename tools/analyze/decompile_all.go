@@ -26,6 +26,8 @@ const DecompileAllArg = "decompile-all"
 
 // corpusEntry is one line of the corpus file.
 type corpusEntry struct {
+	StageUS     map[string]int64     `json:"stage_us,omitempty"`
+	Review      []string             `json:"review_reasons,omitempty"`
 	Entry       string               `json:"entry"` // hex VA
 	Name        string               `json:"name,omitempty"`
 	C           string               `json:"c,omitempty"`
@@ -41,6 +43,7 @@ func RunDecompileAll(args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet(DecompileAllArg, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	out := fs.String("o", "", "output JSONL file (default <binary>.decompiled.jsonl); an existing file is resumed and its failed entries retried")
+	profile := fs.Bool("profile", false, "record per-stage microseconds and summarize worker time")
 	jobs := fs.Int("j", analysisThreads(), "worker processes")
 	perFunc := fs.Int("timeout", 30, "seconds allowed per function")
 	pdbPath := fs.String("pdb", "", "PDB path, or none (PE only)")
@@ -134,12 +137,20 @@ func RunDecompileAll(args []string, stderr io.Writer) int {
 	var mu sync.Mutex
 	written, failed := 0, 0
 	counts := map[string]int{}
+	stages := map[string]int64{}
+	reviewed := 0
 	write := func(e corpusEntry) {
 		mu.Lock()
 		defer mu.Unlock()
 		line, _ := json.Marshal(e)
 		w.Write(append(line, '\n'))
 		written++
+		for k, v := range e.StageUS {
+			stages[k] += v
+		}
+		if len(e.Review) > 0 {
+			reviewed++
+		}
 		if e.Error != "" {
 			failed++
 			key := e.ErrorKind
@@ -179,7 +190,7 @@ func RunDecompileAll(args []string, stderr io.Writer) int {
 					pending.Add(-len(vas))
 					continue
 				}
-				n, isolate := corpusBatch(ctx, decompileRequest{Path: bin, PDBPath: *pdbPath, PDBForce: *pdbForce, IL2CPPScript: *il2cppScript}, vas, *perFunc, write)
+				n, isolate := corpusBatch(ctx, decompileRequest{Profile: *profile, Path: bin, PDBPath: *pdbPath, PDBForce: *pdbForce, IL2CPPScript: *il2cppScript}, vas, *perFunc, write)
 				pending.Add(-n)
 				rest := vas[n:]
 				if isolate {
@@ -195,6 +206,9 @@ func RunDecompileAll(args []string, stderr io.Writer) int {
 	wg.Wait()
 	w.Flush()
 	fmt.Fprintf(stderr, "done: %d written (%d failed) in %s -> %s\n", written, failed, time.Since(start).Round(time.Second), *out)
+	if *profile {
+		fmt.Fprintf(stderr, "stage_us=%v review=%d\n", stages, reviewed)
+	}
 	if failed > 0 {
 		for _, key := range slices.Sorted(maps.Keys(counts)) {
 			fmt.Fprintf(stderr, "  %s: %d\n", key, counts[key])
@@ -223,7 +237,7 @@ func corpusBatch(ctx context.Context, req decompileRequest, vas []uint64, perFun
 		if l.Kind != "result" || n >= len(vas) {
 			continue
 		}
-		e := corpusEntry{Entry: req.Targets[n], Name: l.Name, C: l.C, Secs: l.Secs}
+		e := corpusEntry{Entry: req.Targets[n], Name: l.Name, C: l.C, Secs: l.Secs, StageUS: l.StageUS, Review: l.review()}
 		if l.Error != "" {
 			e.Error = l.ErrorKind + ": " + l.Error
 			e.ErrorKind, e.FailedStage, e.Partial = l.ErrorKind, l.FailedStage, l.Partial
@@ -240,7 +254,7 @@ func corpusBatch(ctx context.Context, req decompileRequest, vas []uint64, perFun
 			e := corpusEntry{Entry: t, ErrorKind: workerFailureKind(failure), Error: failure + ". Rerun decompile-all with a larger -timeout to retry the error entries. " + decompileSuggestion("timeout", t)}
 			for _, l := range lines {
 				if l.Kind == "fatal" && l.Target == t {
-					e.FailedStage, e.Partial = l.FailedStage, l.Partial
+					e.FailedStage, e.Partial, e.Review = l.FailedStage, l.Partial, l.review()
 				}
 			}
 			write(e)
@@ -258,7 +272,7 @@ func corpusBatch(ctx context.Context, req decompileRequest, vas []uint64, perFun
 					return n, true
 				}
 				if l.Target == req.Targets[n] {
-					write(corpusEntry{Entry: l.Target, ErrorKind: kind, Error: msg, FailedStage: l.FailedStage, Partial: l.Partial})
+					write(corpusEntry{Entry: l.Target, ErrorKind: kind, Error: msg, FailedStage: l.FailedStage, Partial: l.Partial, Review: l.review()})
 					return n + 1, false
 				}
 			}

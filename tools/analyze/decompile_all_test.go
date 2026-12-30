@@ -81,7 +81,7 @@ func TestDecompileAllCorpus(t *testing.T) {
 	exe := filepath.Join("testdata", "pdb", "fixture_x64.exe")
 	out := filepath.Join(t.TempDir(), "corpus.jsonl")
 	var log bytes.Buffer
-	if code := RunDecompileAll([]string{"-j", "2", "-limit", "4", "-o", out, exe}, &log); code != 0 {
+	if code := RunDecompileAll([]string{"-profile", "-j", "2", "-limit", "4", "-o", out, exe}, &log); code != 0 {
 		t.Fatalf("exit %d:\n%s", code, log.String())
 	}
 	// A failed entry is retried on resume, and a line cut off by a killed
@@ -94,6 +94,9 @@ func TestDecompileAllCorpus(t *testing.T) {
 	var e0 corpusEntry
 	if err := json.Unmarshal(first, &e0); err != nil {
 		t.Fatal(err)
+	}
+	if len(e0.StageUS) == 0 || !strings.Contains(log.String(), "stage_us=") {
+		t.Fatal("missing batch profile")
 	}
 	failedLine, _ := json.Marshal(corpusEntry{Entry: e0.Entry, Error: "timed out after 1s"})
 	data = append(append(append(failedLine, '\n'), rest...), `{"entry":"0x14`...)

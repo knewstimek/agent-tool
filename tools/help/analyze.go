@@ -47,7 +47,7 @@ Read x86/x64 PE and ELF functions as C or query summaries, basic blocks, p-code 
   decompile_mode defaults to c. Only c accepts line_numbers.
     summary  Static counts and up to 16 direct targets. Loads and stores include
              implicit stack accesses. unresolved_jumps counts indirect jumps
-             excluded from call and return counts. These are static counts.
+             excluded from call and return counts.
     cfg      Basic block IDs, first and last op addresses and successor IDs.
     pcode    Translated operations with byte widths.
     dataflow Match output to inputs by #ID within the same function. A trailing
@@ -69,6 +69,10 @@ Read x86/x64 PE and ELF functions as C or query summaries, basic blocks, p-code 
     decompile_mode="dataflow", mnemonic="LOAD", output_format="json",
     result_options={"select":["va","output","inputs"]})
   Pass a summary's result_id as from_result to inspect its functions.
+  confidence marks inferred links, estimates or limited evidence. Check
+  review_reasons on the first row per function and unresolved operands.
+  Missing flags do not prove correctness. decompile_profile=true shows stage_us
+  (elapsed microseconds across attempts) and session_hit for reused dataflow.
 
   Architecture, layout and calling convention come from the file (MSVC, gcc, Go ABI).
   Names, prototypes, struct/enum types, globals and locals come from debug info;
@@ -101,7 +105,7 @@ Read x86/x64 PE and ELF functions as C or query summaries, basic blocks, p-code 
   the on-disk cache of whole-binary scans.
   Every function of a binary is a CLI job, not a tool call (minutes on a large
   program). Run it in the background and read the file:
-    agent-tool decompile-all [-j workers] [-timeout sec] [-pdb path [-pdb-force]]
+    agent-tool decompile-all [-profile] [-j workers] [-timeout sec] [-pdb path [-pdb-force]]
         [-il2cpp-signatures path|none] [-limit n] [-o out.jsonl] <binary>
   JSONL entries contain C or an error. Rerun to retry errors (raise -timeout
   above 30 for timeouts). Failures show error_kind and, when available,

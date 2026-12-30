@@ -43,6 +43,7 @@ func renderInspection(sb *strings.Builder, in AnalyzeInput, r decompileLine) {
 	report, v, mode := r.Inspection, in.view, in.DecompileMode
 	if v == nil {
 		fmt.Fprintf(sb, "%s @ %#x [%s]\n", r.Name, r.Entry, mode)
+		r.diagnostics(nil, sb)
 		if r.Note != "" {
 			fmt.Fprintln(sb, r.Note)
 		}
@@ -93,6 +94,11 @@ func renderInspection(sb *strings.Builder, in AnalyzeInput, r decompileLine) {
 			if i == 0 {
 				row["warnings"] = r.Warnings[:min(8, len(r.Warnings))]
 			}
+		}
+		if i == 0 {
+			r.diagnostics(row, nil)
+		} else if len(r.Warnings)+len(r.Assumed)+len(r.Bounded) > 0 {
+			row["confidence"] = "limited"
 		}
 		v.add(row)
 	}
@@ -171,8 +177,26 @@ func renderFlow(sb *strings.Builder, v *analysisView, row resultRow, o decomp.Op
 			fmt.Fprintf(sb, " %s=%v", k, x)
 		}
 	}
+	unresolved := strings.Contains(o.Output, "?") || strings.Contains(f.Expression, "?")
+	for _, input := range o.Inputs {
+		unresolved = unresolved || strings.Contains(input, "?")
+	}
+	if f.Link != nil {
+		for _, xs := range [][]string{f.Link.Arguments, f.Link.Returns} {
+			for _, x := range xs {
+				unresolved = unresolved || strings.Contains(x, "?")
+			}
+		}
+	}
+	if unresolved {
+		put("unresolved", true)
+		put("confidence", "limited")
+	}
 	if l := f.Link; l != nil {
 		put("inferred", true)
+		if row != nil && !unresolved {
+			row["confidence"] = "inferred"
+		}
 		if l.NoReturn {
 			put("no_return", true)
 		}
@@ -204,6 +228,9 @@ func renderFlow(sb *strings.Builder, v *analysisView, row resultRow, o decomp.Op
 		put("expression", f.Expression)
 	}
 	if b := f.Bounds; b != nil {
+		if row != nil && !unresolved && b.Source != "constant" {
+			row["confidence"] = "estimated"
+		}
 		put("bits", b.Bits)
 		put("nz_mask", fmt.Sprintf("%#x", b.NZMask))
 		put("known_zero", fmt.Sprintf("%#x", b.KnownZero))
