@@ -111,7 +111,7 @@ type AnalyzeInput struct {
 	AnnotationStatus string                `json:"annotation_status,omitempty" jsonschema:"hypothesis (default on set), confirmed, or rejected. User assessment, not engine validation. Also a list filter."`
 	Line             int                   `json:"line,omitempty" jsonschema:"1-based C-body L number from decompile line_numbers=true. Required with code_hash for annotation_kind=decompile."`
 	CodeHash         string                `json:"code_hash,omitempty" jsonschema:"SHA-256 C snapshot from decompile line_numbers=true. Changed snapshots show needs_review instead of attaching to another line."`
-	Query            string                `json:"query,omitempty" jsonschema:"annotation_list: literal case-insensitive substring in label/comment/subject/provenance/evidence (SQLite case folding is ASCII); max 512 bytes. ret_search: case-insensitive substring of a sequence's instructions or effect, e.g. 'pop rcx' or 'rcx=stack'"`
+	Query            string                `json:"query,omitempty" jsonschema:"decompile dataflow: def #ID, uses #ID, value #ID, origin #ID or links. annotation_list: literal case-insensitive substring in label/comment/subject/provenance/evidence (SQLite case folding is ASCII), max 512 bytes. ret_search: case-insensitive substring of a sequence's instructions or effect, e.g. 'pop rcx' or 'rcx=stack'"`
 	LineNumbers      bool                  `json:"line_numbers,omitempty" jsonschema:"decompile: show C-body L numbers and code_hash for setting line annotations. Numbers exclude headers, notes and type definitions."`
 	annotations      map[string][]analysisAnnotation
 	annotationNotice string
@@ -122,7 +122,7 @@ type AnalyzeInput struct {
 	// call_graph parameters are reused from VA + Count fields above
 
 	// decompile parameters (also uses VA)
-	DecompileMode    string `json:"decompile_mode,omitempty" jsonschema:"decompile: c (default), summary, cfg, pcode or dataflow. See analyze/decompile."`
+	DecompileMode    string `json:"decompile_mode,omitempty" jsonschema:"decompile: c (default), summary, cfg, pcode or dataflow. Use query for SSA values or calls in dataflow. See analyze/decompile."`
 	TimeoutSec       int    `json:"timeout_sec,omitempty" jsonschema:"Seconds before the decompile worker is killed. Default: 60, Max: 600. For decompile"`
 	PDBPath          string `json:"pdb_path,omitempty" jsonschema:"PDB for a PE image when it is not beside the binary (must match the image GUID); none disables PDB use. Used by decompile, function_at, follow_ptr, struct_layout, xref; other operations find the PDB automatically"`
 	PDBForce         bool   `json:"pdb_force,omitempty" jsonschema:"Load pdb_path even when its GUID does not match the image (relinked or patched build with the same code); output carries a warning. Requires pdb_path"`

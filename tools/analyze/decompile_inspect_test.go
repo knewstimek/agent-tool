@@ -91,7 +91,45 @@ func TestInspectionQueries(t *testing.T) {
 	}
 }
 
+func TestInspectionFlow(t *testing.T) {
+	in := AnalyzeInput{FilePath: filepath.Join("testdata", "pdb", "fixture_x64.exe"), Operation: "decompile", VA: "use_node", DecompileMode: "dataflow", Mnemonic: "LOAD", Count: 1}
+	first := jsonAnalysis(t, in)
+	var r struct {
+		ID         string `json:"value_id"`
+		Expression string
+	}
+	if len(first.Rows) != 1 || json.Unmarshal(first.Rows[0], &r) != nil || !strings.HasPrefix(r.ID, "#") || r.Expression == "" {
+		t.Fatalf("load: %.300s", first.Rows)
+	}
+	in.Mnemonic = ""
+	in.Count = 0
+	for _, q := range []string{"def ", "uses ", "value ", "origin "} {
+		in.Query = q + r.ID
+		page := jsonAnalysis(t, in)
+		if len(page.Rows) == 0 || q == "def " && page.Total != 1 || q == "value " && page.Total < 2 {
+			t.Fatalf("%s: %d", in.Query, page.Total)
+		}
+	}
+	in.Query = "links"
+	in.Mnemonic = "RETURN"
+	links := jsonAnalysis(t, in)
+	if len(links.Rows) == 0 || !strings.Contains(string(links.Rows[0]), `"inferred":true`) {
+		t.Fatal("missing inferred return")
+	}
+	in.Query = "def " + r.ID
+	in.Mnemonic = ""
+	result, out, err := Handle(t.Context(), nil, in)
+	if err != nil || result.IsError || !strings.Contains(out.Result, "expression="+r.Expression) {
+		t.Fatalf("%v %.300s", err, out.Result)
+	}
+}
+
 func TestInspectionValidation(t *testing.T) {
+	for _, in := range []AnalyzeInput{{Query: "links"}, {DecompileMode: "pcode", Query: "links"}, {DecompileMode: "dataflow", Query: "def ?"}} {
+		if _, err := inspectionQuery(in); err == nil {
+			t.Fatalf("accepted %q", in.Query)
+		}
+	}
 	for _, in := range []AnalyzeInput{{DecompileMode: "bad"}, {DecompileMode: "summary", LineNumbers: true}, {DecompileMode: "cfg", Mnemonic: "LOAD"}, {DecompileMode: "pcode", Count: 4097}} {
 		if _, err := inspectionQuery(in); err == nil {
 			t.Fatalf("accepted %s", in.DecompileMode)

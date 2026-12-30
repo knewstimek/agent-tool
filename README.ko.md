@@ -98,7 +98,7 @@ SSH 명령·터널, HTTP 요청·스트림, MySQL 쿼리, 파일 복사, Windows
 
 ## 디컴파일
 
-`analyze(operation="decompile")`는 Gosleigh v0.1.21로 x86/x64 PE·ELF 함수를 분석합니다. 기본 출력은 C 코드이며 `decompile_mode`로 `summary`, `cfg`, `pcode`, `dataflow`를 선택할 수 있습니다.
+`analyze(operation="decompile")`는 Gosleigh로 x86/x64 PE·ELF 함수를 분석합니다. 기본 출력은 C 코드이며 `decompile_mode`로 `summary`, `cfg`, `pcode`, `dataflow`를 선택할 수 있습니다. `dataflow`에서는 `query`로 SSA 값을 추적하거나 추정된 호출 인자와 반환값을 조회할 수 있습니다(도움말 `analyze/decompile`).
 
 ```json
 {"operation":"decompile","file_path":"game.exe","va":"Player::TakeDamage, 0x140001000"}

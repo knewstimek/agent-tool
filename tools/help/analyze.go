@@ -49,8 +49,16 @@ Read x86/x64 PE and ELF functions as C or query summaries, basic blocks, p-code 
              implicit stack accesses. Counts do not imply runtime execution.
     cfg      Basic block IDs, first and last op addresses and successor IDs.
     pcode    Translated operations with byte widths.
-    dataflow Initial SSA operations. Match output to inputs by #ID within one
-             function. A trailing ? marks unresolved storage.
+    dataflow Match output to inputs by #ID within the same function. A trailing
+             ? marks unresolved storage. Read value_id from JSON, then repeat
+             with query="def #12" for its definition, "uses #12" for consumers,
+             "value #12" for both or "origin #12" for upstream definitions
+             including INPUT. Clear mnemonic and reset offset when switching.
+             use_count counts operand slots. expression may retain #IDs.
+             nz_mask marks possibly set bits, known_zero marks clear bits.
+             unsigned_min/max and step estimate possible values when available.
+             Use query="links" for inferred call arguments and returns. Missing
+             fields are unknown. IDs from links are local to that view.
   For pcode and dataflow, mnemonic selects one p-code opcode before paging.
   Detail views take count (default 512, max 4096) and offset (zero-based
   matching row per function). Continue with offset=next_start. JSON queries

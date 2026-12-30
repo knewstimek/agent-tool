@@ -99,7 +99,7 @@ For reusable analysis rows, pass `output_format="json"` to `analyze`. See `agent
 
 ## Decompilation
 
-`analyze(operation="decompile")` uses Gosleigh v0.1.21 for x86/x64 PE and ELF. It returns C by default. Set `decompile_mode` to `summary`, `cfg`, `pcode` or `dataflow` to query function details.
+`analyze(operation="decompile")` uses Gosleigh for x86/x64 PE and ELF. It returns C by default. Set `decompile_mode` to `summary`, `cfg`, `pcode` or `dataflow`. In `dataflow`, use `query` to trace SSA values or inspect inferred arguments and returns (help `analyze/decompile`).
 
 ```json
 {"operation":"decompile","file_path":"game.exe","va":"Player::TakeDamage, 0x140001000"}

@@ -11,6 +11,9 @@ func inspectionQuery(in AnalyzeInput) (*decomp.Query, error) {
 	mode := strings.ToLower(strings.TrimSpace(in.DecompileMode))
 	switch mode {
 	case "", "c":
+		if in.Query != "" {
+			return nil, fmt.Errorf("decompile query requires dataflow")
+		}
 		return nil, nil
 	case "summary", "cfg":
 		if in.Mnemonic != "" {
@@ -29,7 +32,11 @@ func inspectionQuery(in AnalyzeInput) (*decomp.Query, error) {
 	if in.Count < 0 || in.Count > 4096 {
 		return nil, fmt.Errorf("decompile count must be 1..4096 or omitted")
 	}
-	return &decomp.Query{View: mode, Opcode: in.Mnemonic, Offset: in.Offset, Limit: in.Count}, nil
+	q := &decomp.Query{View: mode, Opcode: in.Mnemonic, Offset: in.Offset, Limit: in.Count, Flow: in.Query}
+	if err := q.ValidateFlow(); err != nil {
+		return nil, err
+	}
+	return q, nil
 }
 
 func renderInspection(sb *strings.Builder, in AnalyzeInput, r decompileLine) {
@@ -130,7 +137,9 @@ func renderInspection(sb *strings.Builder, in AnalyzeInput, r decompileLine) {
 				if o.Output != "" {
 					fmt.Fprintf(sb, "%s = ", o.Output)
 				}
-				fmt.Fprintf(sb, "%s(%s)\n", o.Opcode, strings.Join(o.Inputs, ", "))
+				fmt.Fprintf(sb, "%s(%s)", o.Opcode, strings.Join(o.Inputs, ", "))
+				renderFlow(sb, nil, nil, o)
+				sb.WriteByte('\n')
 				continue
 			}
 			row := resultRow{"opcode": o.Opcode, "inputs": o.Inputs}
@@ -140,7 +149,60 @@ func renderInspection(sb *strings.Builder, in AnalyzeInput, r decompileLine) {
 			if o.Block >= 0 {
 				row["block"] = o.Block
 			}
+			renderFlow(nil, v, row, o)
 			add(row, o.Address, i)
 		}
+	}
+}
+
+func renderFlow(sb *strings.Builder, v *analysisView, row resultRow, o decomp.Operation) {
+	f := o.Flow
+	if f == nil {
+		return
+	}
+	put := func(k string, x any) {
+		if row != nil {
+			row[k] = x
+		} else {
+			fmt.Fprintf(sb, " %s=%v", k, x)
+		}
+	}
+	if l := f.Link; l != nil {
+		put("inferred", true)
+		if l.Name != "" {
+			put("callee", l.Name)
+		}
+		if l.Target != nil {
+			if v != nil {
+				v.address(row, "callee_", *l.Target)
+			} else {
+				put("callee_va", fmt.Sprintf("%#x", *l.Target))
+			}
+		}
+		if len(l.Arguments) > 0 {
+			put("arguments", l.Arguments)
+		}
+		if len(l.Returns) > 0 {
+			put("returns", l.Returns)
+		}
+		return
+	}
+	if i := strings.LastIndexByte(o.Output, '#'); i >= 0 {
+		if row != nil {
+			row["value_id"] = o.Output[i:]
+		}
+		put("use_count", f.References)
+	}
+	if f.Expression != "" {
+		put("expression", f.Expression)
+	}
+	if b := f.Bounds; b != nil {
+		put("bits", b.Bits)
+		put("nz_mask", fmt.Sprintf("%#x", b.NZMask))
+		put("known_zero", fmt.Sprintf("%#x", b.KnownZero))
+		put("unsigned_min", b.Min)
+		put("unsigned_max", b.Max)
+		put("step", b.Step)
+		put("range_source", b.Source)
 	}
 }
