@@ -290,7 +290,7 @@ agent-tool install claude
 agent-tool install claude --safe-approve
 agent-tool install opencode
 
-# 선택 사항인 에이전트 스킬도 함께 설치 (Claude Code, Codex)
+# 선택 사항인 에이전트 스킬도 함께 설치 (Claude Code, Codex, OpenCode)
 agent-tool install --skills
 
 # 다른 에이전트의 메시지로 Claude Code 세션을 깨우기 (SessionStart, Stop 훅 추가, Claude Code 2.1.333 이상)
@@ -329,7 +329,7 @@ toolbox 승인을 매번 검토하고, 전체 AgentTool 네임스페이스를 �
 |------|------|
 | [`agent-tool-reversing`](skills/agent-tool-reversing/SKILL.md) | `analyze`, `memtool`, `debug`를 쓰는 리버스 엔지니어링: 바이너리에서 어디부터 볼지, 디컴파일과 디스어셈블을 언제 쓸지, 난독화된 함수 처리, 런타임 확인, 발견한 내용을 주석으로 저장 |
 
-`agent-tool install --skills`가 `~/.claude/skills`와 `~/.codex/skills`에 복사합니다. 스킬은 바이너리에 내장되어 있어 레포를 받을 필요가 없습니다. 에이전트는 설치된 스킬의 설명을 매 세션에 불러오므로 기본 설치에는 포함하지 않았습니다. 한 번 설치하면 이후 `install`/`reinstall`이 최신으로 갱신하고 `uninstall`이 제거합니다. 직접 설치하려면 스킬 폴더를 에이전트의 스킬 디렉터리에 복사하면 됩니다.
+`agent-tool install --skills`가 `~/.claude/skills`, `~/.codex/skills`, OpenCode 설정 디렉터리의 `skills` 폴더(기본 `~/.config/opencode/skills`)에 복사합니다. 스킬은 바이너리에 내장되어 있어 레포를 받을 필요가 없습니다. 에이전트는 설치된 스킬의 설명을 매 세션에 불러오므로 기본 설치에는 포함하지 않았습니다. 한 번 설치하면 이후 `install`/`reinstall`이 최신으로 갱신하고 `uninstall`이 제거합니다. 직접 설치하려면 스킬 폴더를 에이전트의 스킬 디렉터리에 복사하면 됩니다.
 
 ### 수동 설정
 

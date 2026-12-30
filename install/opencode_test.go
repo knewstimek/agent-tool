@@ -70,6 +70,51 @@ func TestOpenCode(t *testing.T) {
 	}
 }
 
+func TestOpenCodeSkills(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	agents, err := getAgents()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := agents["opencode"]
+	path := filepath.Join(dir, "opencode", "skills", "agent-tool-reversing", "SKILL.md")
+	if a.skillsDir != filepath.Dir(filepath.Dir(path)) {
+		t.Fatal(a.skillsDir)
+	}
+	old := installSkills
+	defer func() { installSkills = old }()
+	run := func(optIn bool) {
+		t.Helper()
+		installSkills = optIn
+		if err := installForAgent(a, filepath.Join(dir, "agent-tool")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(false)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("unexpected skill install")
+	}
+	run(true)
+	want, err := os.ReadFile(path)
+	if err != nil || !bytes.Contains(want, []byte("decompile_mode")) {
+		t.Fatal("missing skill", err)
+	}
+	if err := os.WriteFile(path, []byte("stale"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run(false)
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, want) {
+		t.Fatal("refresh failed", err)
+	}
+	if err := uninstallFromAgent(a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("skill remains")
+	}
+}
+
 func TestOpenCodePreservesSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "opencode.json")
 	for _, data := range []string{`{"mcp":`, `{"mcp":{"servers":[]}}`, `{"mcp":{"servers":{"agent-tool":{"type":"remote"}}}}`} {

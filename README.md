@@ -291,7 +291,7 @@ agent-tool install claude
 agent-tool install claude --safe-approve
 agent-tool install opencode
 
-# Also install the optional agent skills (Claude Code, Codex)
+# Also install the optional agent skills (Claude Code, Codex, OpenCode)
 agent-tool install --skills
 
 # Also let other agents' messages wake Claude Code sessions (adds SessionStart and Stop hooks, needs Claude Code 2.1.333+)
@@ -330,7 +330,7 @@ The [`skills/`](skills) folder ships workflow skills that tell an agent *how to 
 |-------|-----|
 | [`agent-tool-reversing`](skills/agent-tool-reversing/SKILL.md) | Reverse engineering with `analyze`, `memtool` and `debug`: where to start in a binary, when to decompile or disassemble, handling obfuscated functions, confirming at runtime, saving findings as annotations |
 
-`agent-tool install --skills` copies them to `~/.claude/skills` and `~/.codex/skills`; they are embedded in the binary, so no checkout is needed. Skills are opt-in because an agent loads every installed skill's description into each session. Once installed, later `install`/`reinstall` runs refresh them and `uninstall` removes them. To install by hand, copy the skill folder into the agent's skills directory.
+`agent-tool install --skills` copies them to `~/.claude/skills`, `~/.codex/skills` and the `skills` folder beside the OpenCode config (default `~/.config/opencode/skills`); they are embedded in the binary, so no checkout is needed. Skills are opt-in because an agent loads every installed skill's description into each session. Once installed, later `install`/`reinstall` runs refresh them and `uninstall` removes them. To install by hand, copy the skill folder into the agent's skills directory.
 
 ### Manual setup
 

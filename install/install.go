@@ -25,11 +25,13 @@ func getAgents() (map[string]agentConfig, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to get home directory: %w", err)
 	}
+	openCodeConfig := openCodePath(home)
 	return map[string]agentConfig{
 		"opencode": {
 			name:       "OpenCode",
-			configPath: openCodePath(home),
+			configPath: openCodeConfig,
 			format:     "opencode",
+			skillsDir:  filepath.Join(filepath.Dir(openCodeConfig), "skills"),
 		},
 		"claude": {
 			name:       "Claude Code",
@@ -171,7 +173,9 @@ func Uninstall(target string) error {
 
 func uninstallFromAgent(agent agentConfig) error {
 	if agent.format == "opencode" {
-		return updateOpenCode(agent.configPath, "")
+		if err := updateOpenCode(agent.configPath, ""); err != nil {
+			return err
+		}
 	}
 	if agent.skillsDir != "" {
 		removed, err := skills.Remove(agent.skillsDir)
@@ -193,6 +197,8 @@ func uninstallFromAgent(agent agentConfig) error {
 	}
 
 	switch agent.format {
+	case "opencode":
+		return nil
 	case "json":
 		return uninstallJSON(agent)
 	case "toml":
