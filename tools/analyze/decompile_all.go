@@ -237,7 +237,13 @@ func corpusBatch(ctx context.Context, req decompileRequest, vas []uint64, perFun
 				return n, true
 			}
 			t := req.Targets[n]
-			write(corpusEntry{Entry: t, ErrorKind: workerFailureKind(failure), Error: failure + ". Rerun decompile-all with a larger -timeout to retry the error entries. " + decompileSuggestion("timeout", t)})
+			e := corpusEntry{Entry: t, ErrorKind: workerFailureKind(failure), Error: failure + ". Rerun decompile-all with a larger -timeout to retry the error entries. " + decompileSuggestion("timeout", t)}
+			for _, l := range lines {
+				if l.Kind == "fatal" && l.Target == t {
+					e.FailedStage, e.Partial = l.FailedStage, l.Partial
+				}
+			}
+			write(e)
 			return n + 1, false
 		}
 		// A fatal on one target leaves later entries pending. A load
@@ -252,7 +258,7 @@ func corpusBatch(ctx context.Context, req decompileRequest, vas []uint64, perFun
 					return n, true
 				}
 				if l.Target == req.Targets[n] {
-					write(corpusEntry{Entry: l.Target, ErrorKind: kind, Error: msg})
+					write(corpusEntry{Entry: l.Target, ErrorKind: kind, Error: msg, FailedStage: l.FailedStage, Partial: l.Partial})
 					return n + 1, false
 				}
 			}

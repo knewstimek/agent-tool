@@ -33,7 +33,7 @@ func inspectionQuery(in AnalyzeInput) (*decomp.Query, error) {
 		return nil, fmt.Errorf("decompile count must be 1..4096 or omitted")
 	}
 	q := &decomp.Query{View: mode, Opcode: in.Mnemonic, Offset: in.Offset, Limit: in.Count, Flow: in.Query}
-	if err := q.ValidateFlow(); err != nil {
+	if err := q.Validate(); err != nil {
 		return nil, err
 	}
 	return q, nil
@@ -104,10 +104,14 @@ func renderInspection(sb *strings.Builder, in AnalyzeInput, r decompileLine) {
 			if len(s.DirectTargets) > 0 {
 				fmt.Fprintf(sb, "direct targets: %s\n", hexList(s.DirectTargets))
 			}
+			if s.UnresolvedJumps > 0 {
+				fmt.Fprintf(sb, "unresolved_jumps=%d\n", s.UnresolvedJumps)
+			}
 			return
 		}
 		row := resultRow{"instructions": s.Instructions, "blocks": s.Blocks, "edges": s.Edges, "branches": s.Branches, "calls": s.Calls, "indirect_calls": s.IndirectCalls, "loads": s.Loads, "stores": s.Stores, "returns": s.Returns}
 		var targets []resultRow
+		row["unresolved_jumps"] = s.UnresolvedJumps
 		for _, a := range s.DirectTargets {
 			item := resultRow{}
 			v.address(item, "", a)
@@ -169,6 +173,9 @@ func renderFlow(sb *strings.Builder, v *analysisView, row resultRow, o decomp.Op
 	}
 	if l := f.Link; l != nil {
 		put("inferred", true)
+		if l.NoReturn {
+			put("no_return", true)
+		}
 		if l.Name != "" {
 			put("callee", l.Name)
 		}

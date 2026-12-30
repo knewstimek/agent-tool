@@ -46,7 +46,8 @@ Read x86/x64 PE and ELF functions as C or query summaries, basic blocks, p-code 
 
   decompile_mode defaults to c. Only c accepts line_numbers.
     summary  Static counts and up to 16 direct targets. Loads and stores include
-             implicit stack accesses. Counts do not imply runtime execution.
+             implicit stack accesses. unresolved_jumps counts indirect jumps
+             excluded from call and return counts. These are static counts.
     cfg      Basic block IDs, first and last op addresses and successor IDs.
     pcode    Translated operations with byte widths.
     dataflow Match output to inputs by #ID within the same function. A trailing
@@ -58,7 +59,8 @@ Read x86/x64 PE and ELF functions as C or query summaries, basic blocks, p-code 
              nz_mask marks possibly set bits, known_zero marks clear bits.
              unsigned_min/max and step estimate possible values when available.
              Use query="links" for inferred call arguments and returns. Missing
-             fields are unknown. IDs from links are local to that view.
+             fields are unknown. no_return marks calls expected not to return.
+             IDs from links are local to that view.
   For pcode and dataflow, mnemonic selects one p-code opcode before paging.
   Detail views take count (default 512, max 4096) and offset (zero-based
   matching row per function). Continue with offset=next_start. JSON queries
@@ -103,7 +105,8 @@ Read x86/x64 PE and ELF functions as C or query summaries, basic blocks, p-code 
         [-il2cpp-signatures path|none] [-limit n] [-o out.jsonl] <binary>
   JSONL entries contain C or an error. Rerun to retry errors (raise -timeout
   above 30 for timeouts). Failures show error_kind and, when available,
-  failed_stage and partial (block and instruction counts, sample P-code).
+  failed_stage and partial (counts and sample P-code). If partial.incomplete
+  is true, translation stopped before the block graph was available.
 
   Reading the output:
     Imported functions print by name, delay-loaded ones included. An import by

@@ -32,7 +32,7 @@ func TestDecompileBuildFailureCounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := bytes.Count(data, []byte(`"failed_stage":"build"`))
-	if n == 0 || !strings.Contains(log.String(), fmt.Sprintf("flow/build: %d", n)) || bytes.Contains(data, []byte(`"partial":`)) {
+	if n == 0 || !strings.Contains(log.String(), fmt.Sprintf("flow/build: %d", n)) || bytes.Count(data, []byte(`"incomplete":true`)) != n {
 		t.Fatalf("unexpected failures: %s\n%s", log.String(), data)
 	}
 }

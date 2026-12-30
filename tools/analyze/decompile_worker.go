@@ -38,7 +38,8 @@ const DecompileWorkerArg = "__decompile-worker"
 
 // decompileRequest is the worker's stdin: one JSON object.
 type decompileRequest struct {
-	Path string `json:"path"`
+	Progress bool   `json:"progress,omitempty"`
+	Path     string `json:"path"`
 	// PDBPath overrides where the PE's PDB is looked for; "none" disables it.
 	PDBPath      string   `json:"pdb_path,omitempty"`
 	PDBForce     bool     `json:"pdb_force,omitempty"` // load PDBPath despite a GUID mismatch
@@ -120,6 +121,7 @@ func RunDecompileWorker(in io.Reader, out io.Writer) int {
 	var t *decompileTarget
 	var loaded, loadNote string // what t was loaded from
 	var loadLine decompileLine
+	var pdbFile, pdbID string
 	watching := false
 	for {
 		var req decompileRequest
@@ -152,7 +154,7 @@ func RunDecompileWorker(in io.Reader, out io.Writer) int {
 				}
 			}(req.MemLimitMB)
 		}
-		if key := workerKey(req); t == nil || key != loaded {
+		if key := workerKey(req); t == nil || key != loaded || pdbFile != "" && fileIdentity(pdbFile) != pdbID {
 			t = nil
 			runtime.GC() // let the previous binary go before loading the next
 			start := time.Now()
@@ -163,6 +165,10 @@ func RunDecompileWorker(in io.Reader, out io.Writer) int {
 				continue
 			}
 			t, loaded, loadNote = nt, key, ""
+			pdbFile, pdbID = "", ""
+			if pi, ok := t.host.debug.(*pdbInfo); ok && pi != nil {
+				pdbFile, pdbID = pi.path, fileIdentity(pi.path)
+			}
 			loadLine = decompileLine{Kind: "load", Format: t.format, Spec: t.spec, KnownStarts: len(t.host.funcs),
 				NamedStarts: t.host.named, Imports: len(t.host.imports), HostTracked: t.trackedDesc,
 				PDB: t.pdb, PDBNote: t.pdbNote, LoadSecs: time.Since(start).Seconds()}
@@ -191,7 +197,14 @@ func RunDecompileWorker(in io.Reader, out io.Writer) int {
 		t.useNoReturnVerify(req.NoReturnVerify)
 		for _, target := range req.Targets {
 			current.Store(target)
+			if req.Progress {
+				t.progress = func(stage string, p *decomp.BuildPreview) {
+					emit(decompileLine{Kind: "progress", Target: target, FailedStage: stage, Partial: p})
+				}
+				t.progress("resolve", nil)
+			}
 			emit(t.decompileAssuming(target, req.MaxInstructions, false, assume, req.Query))
+			t.progress = nil
 		}
 		current.Store("")
 		emit(decompileLine{Kind: "done"})
@@ -200,6 +213,9 @@ func RunDecompileWorker(in io.Reader, out io.Writer) int {
 
 // decompileTarget is a loaded binary ready to decompile.
 type decompileTarget struct {
+	progress    func(string, *decomp.BuildPreview)
+	flow        *decomp.FlowSession
+	flowEntry   uint64
 	prog        *decomp.Program
 	host        *decompHost
 	format      string
@@ -256,10 +272,14 @@ func (t *decompileTarget) decompileAttempt(target string, maxInstr int, ghidraFo
 	line := decompileLine{Kind: "result", Target: target}
 	entry, note, err := t.resolve(target)
 	if err != nil {
-		line.ErrorKind, line.Error = "input", err.Error()
+		line.ErrorKind, line.Error, line.FailedStage = "input", err.Error(), "resolve"
 		return line
 	}
 	line.Entry, line.Note = entry, note
+	cacheable := q != nil && q.InitialFlow() && maxInstr == 0 && len(assume) == 0 && !ghidraFormat
+	if !cacheable || t.flowEntry != entry {
+		t.flow = nil
+	}
 	start := time.Now()
 	_, short := displayParts(t.host.funcs[entry])
 	localNames, localTypes := t.hostLocals(entry)
@@ -277,6 +297,7 @@ func (t *decompileTarget) decompileAttempt(target string, maxInstr int, ghidraFo
 		return []bridge.InstructionHook{assumed}
 	}
 	fn := decomp.Function{
+		OnStage:          t.progress,
 		InstructionHooks: newHooks(),
 		Entry:            entry,
 		Name:             short,
@@ -294,7 +315,28 @@ func (t *decompileTarget) decompileAttempt(target string, maxInstr int, ghidraFo
 		if q == nil {
 			return t.prog.Decompile(fn)
 		}
-		report, e := t.prog.Inspect(fn, *q)
+		var report *decomp.Inspection
+		var e error
+		if cacheable && len(fn.FlowBounds) == 0 {
+			session := t.flow
+			t.flow = nil
+			if session == nil {
+				session, e = t.prog.PrepareFlow(fn)
+				if e != nil {
+					return nil, e
+				}
+			}
+			preview := session.Preview()
+			if t.progress != nil {
+				t.progress("query", preview)
+			}
+			report, e = session.Inspect(*q)
+			if e == nil && preview.Instructions <= 8192 {
+				t.flow, t.flowEntry = session, entry
+			}
+		} else {
+			report, e = t.prog.Inspect(fn, *q)
+		}
 		if e != nil {
 			return nil, e
 		}
@@ -739,6 +781,9 @@ func (t *decompileTarget) findNoReturn() {
 // the one that also requires a callee to have no reachable ret (computed on
 // first use; the call sites are already cached).
 func (t *decompileTarget) useNoReturnVerify(on bool) {
+	if t.noRetVerify != on {
+		t.flow = nil
+	}
 	t.noRetVerify = on
 	if !on {
 		t.host.noRet = t.noRetGhidra

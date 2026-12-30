@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -51,6 +52,13 @@ func workerKey(req decompileRequest) string {
 	key := fmt.Sprintf("%q|%q|%t|%s", req.Path, req.PDBPath, req.PDBForce, il2cppSourceIdentity(req.Path, req.IL2CPPScript))
 	if fi, err := os.Stat(req.Path); err == nil {
 		key += fmt.Sprintf("|%d|%d", fi.Size(), fi.ModTime().UnixNano())
+	}
+	pdb := req.PDBPath
+	if pdb == "" {
+		pdb = strings.TrimSuffix(req.Path, filepath.Ext(req.Path)) + ".pdb"
+	}
+	if pdb != "none" {
+		key += "|" + fileIdentity(pdb)
 	}
 	return key
 }
@@ -195,6 +203,30 @@ func (w *decompWorker) kill() {
 	w.guard.Close()
 }
 
+type workerProgress struct{ active decompileLine }
+
+func (p *workerProgress) accept(l *decompileLine) bool {
+	switch l.Kind {
+	case "progress":
+		p.active = *l
+		return false
+	case "fatal", "result":
+		if p.active.Target == l.Target && l.Error != "" && l.FailedStage == "" {
+			l.FailedStage, l.Partial = p.active.FailedStage, p.active.Partial
+		}
+		p.active = decompileLine{}
+	}
+	return true
+}
+
+func (p *workerProgress) abort(lines []decompileLine, reason string) ([]decompileLine, string) {
+	if a := p.active; a.Target != "" {
+		a.Kind, a.ErrorKind, a.Error = "fatal", workerFailureKind(reason), reason
+		lines = append(lines, a)
+	}
+	return lines, reason
+}
+
 // runDecompileWorker sends one request to a pooled worker (starting it if
 // needed) and collects its lines until the request is done, the timeout
 // fires or the client cancels. failure describes an abnormal end ("" when
@@ -205,6 +237,7 @@ func runDecompileWorker(ctx context.Context, req decompileRequest, timeout time.
 	if err != nil {
 		return nil, err.Error()
 	}
+	req.Progress = true
 	body, _ := json.Marshal(req)
 	if _, err := w.stdin.Write(append(body, '\n')); err != nil {
 		w.kill()
@@ -214,6 +247,7 @@ func runDecompileWorker(ctx context.Context, req decompileRequest, timeout time.
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	var lines []decompileLine
+	var progress workerProgress
 	for {
 		select {
 		case l, ok := <-w.lines:
@@ -233,19 +267,21 @@ func runDecompileWorker(ctx context.Context, req decompileRequest, timeout time.
 				if w.guardErr == nil {
 					failure += "; it may have hit the memory limit"
 				}
-				return lines, failure
+				return progress.abort(lines, failure)
 			}
 			if l.Kind == "done" {
 				w.release(!hasFatal(lines))
 				return lines, ""
 			}
-			lines = append(lines, l)
+			if progress.accept(&l) {
+				lines = append(lines, l)
+			}
 		case <-timer.C:
 			w.kill()
-			return lines, fmt.Sprintf("timed out after %s", timeout)
+			return progress.abort(lines, fmt.Sprintf("timed out after %s", timeout))
 		case <-ctx.Done():
 			w.kill()
-			return lines, "cancelled by the client"
+			return progress.abort(lines, "cancelled by the client")
 		}
 	}
 }

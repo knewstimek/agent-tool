@@ -173,6 +173,14 @@ func formatDecompile(input AnalyzeInput, targets []string, lines []decompileLine
 		}
 		fmt.Fprintf(&sb, "decompile failed to load %s: %s\n", base, msg)
 		sb.WriteString("Fallback: analyze disassemble va=<addr> stop_at_ret=true\n")
+		if v := input.view; v != nil {
+			kind := workerFailureKind(failure)
+			if fatal != nil {
+				kind = fatal.ErrorKind
+			}
+			v.addText(resultRow{"kind": "error", "failed_stage": "load", "error_kind": kind}, "message", sb.String())
+			return ""
+		}
 		return sb.String()
 	}
 
@@ -285,7 +293,10 @@ func formatDecompile(input AnalyzeInput, targets []string, lines []decompileLine
 			if r.Types != "" {
 				fmt.Fprintf(&sb, "// types named above (from %s):\n%s", load.PDB, r.Types)
 			}
-		case have:
+		case have || fatals[t].Kind != "":
+			if !have {
+				r = fatals[t]
+			}
 			fmt.Fprintf(&sb, "// %s: %s error: %s\n", t, r.ErrorKind, r.Error)
 			row["error_kind"] = r.ErrorKind
 			if r.FailedStage != "" {
@@ -295,7 +306,11 @@ func formatDecompile(input AnalyzeInput, targets []string, lines []decompileLine
 			if p := r.Partial; p != nil {
 				row["partial"] = p
 				if input.view == nil {
-					fmt.Fprintf(&sb, "// partial build: %d instructions, %d blocks\n", p.Instructions, p.Blocks)
+					if p.Incomplete {
+						fmt.Fprintf(&sb, "// partial build: %d instructions, CFG incomplete\n", p.Instructions)
+					} else {
+						fmt.Fprintf(&sb, "// partial build: %d instructions, %d blocks\n", p.Instructions, p.Blocks)
+					}
 					for _, w := range p.Warnings {
 						fmt.Fprintf(&sb, "// warning: %s\n", w)
 					}
@@ -308,13 +323,6 @@ func formatDecompile(input AnalyzeInput, targets []string, lines []decompileLine
 				sb.WriteString("// " + s + "\n")
 			}
 
-		case fatals[t].Kind != "":
-			f := fatals[t]
-			row["error_kind"] = f.ErrorKind
-			fmt.Fprintf(&sb, "// %s: %s error: %s\n", t, f.ErrorKind, f.Error)
-			if s := decompileSuggestion(f.ErrorKind, t); s != "" {
-				sb.WriteString("// " + s + "\n")
-			}
 		default:
 			reason := failure
 			row["error_kind"] = workerFailureKind(reason)
