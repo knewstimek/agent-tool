@@ -240,6 +240,17 @@ func (t *decompileTarget) decompile(target string, maxInstr int, ghidraFormat bo
 // obfuscated function -- since static analysis cannot tell an opaque
 // predicate in obfuscator-made code from a real branch with certainty.
 func (t *decompileTarget) decompileAssuming(target string, maxInstr int, ghidraFormat bool, assume map[uint64]branchassume.Direction) decompileLine {
+	line := t.decompileAttempt(target, maxInstr, ghidraFormat, assume)
+	if maxInstr == 0 && line.ErrorKind == "flow" {
+		// Preserve the normal bounded retry and any explicit caller limit.
+		retry := t.decompileAttempt(target, 100_000, ghidraFormat, assume)
+		retry.Secs += line.Secs
+		return retry
+	}
+	return line
+}
+
+func (t *decompileTarget) decompileAttempt(target string, maxInstr int, ghidraFormat bool, assume map[uint64]branchassume.Direction) decompileLine {
 	line := decompileLine{Kind: "result", Target: target}
 	entry, note, err := t.resolve(target)
 	if err != nil {

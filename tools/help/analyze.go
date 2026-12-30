@@ -67,11 +67,9 @@ Decompile functions to C (x86/x64 PE and ELF; Gosleigh, a Go port of Ghidra's de
   only through a member (Point in n->pos[0].x):
     analyze(operation="type_info", file_path=..., type_name="Point, geo::Rect")
 
-  Cost: the first call on a binary loads it (seconds for a large image with its
-  PDB). Calls on the same file within 10 minutes reuse the loaded worker, so
-  follow-up calls and paging are cheap. timeout_sec or the worker's 2 GB heap
-  limit kills only the worker: finished functions are reported and the rest
-  continue on a fresh worker.
+  Large functions retry automatically up to 100,000 instructions. For a slow
+  function, request it alone with timeout_sec=240. The 2 GB heap limit and
+  timeout apply across retries. Calls reuse a loaded worker for 10 minutes.
   Server environment: AGENT_TOOL_ANALYZE_THREADS sets the scan threads
   (default NumCPU/4, between 2 and 4); AGENT_TOOL_NO_ANALYSIS_CACHE=1 disables
   the on-disk cache of whole-binary scans.
