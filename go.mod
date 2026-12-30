@@ -14,7 +14,7 @@ require (
 	github.com/google/jsonschema-go v0.4.4
 	github.com/kayrus/putty v1.0.5
 	github.com/knewstimek/gopdb v0.1.3
-	github.com/knewstimek/gosleigh v0.1.21-0.20261230043646-9a91056b3ae7
+	github.com/knewstimek/gosleigh v0.1.21-0.20261230050115-f010832e98a8
 	github.com/lib/pq v1.12.3
 	github.com/microsoft/go-mssqldb v1.12.0
 	github.com/miekg/dns v1.1.74
