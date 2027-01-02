@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // cliCommand starts an agent CLI. npm installs a .cmd shim on Windows, and
@@ -124,81 +126,189 @@ func listCodex(ctx context.Context, limit int, closed bool) ([]session, error) {
 		}
 		params["includedThreadIds"] = open[:min(len(open), 100)]
 	}
-	request, err := json.Marshal(map[string]any{"id": 2, "method": "thread/list", "params": params})
+	server, err := startCodexServer(ctx)
 	if err != nil {
 		return nil, err
 	}
+	defer server.close()
+	var reply struct {
+		Data []struct {
+			ID        string `json:"id"`
+			Name      string `json:"name"`
+			Preview   string `json:"preview"`
+			Cwd       string `json:"cwd"`
+			UpdatedAt int64  `json:"updatedAt"`
+		}
+	}
+	if err := server.call("thread/list", params, &reply); err != nil {
+		return nil, err
+	}
+	var sessions []session
+	for _, d := range reply.Data {
+		state := ""
+		if known {
+			state = "closed"
+			if slices.Contains(open, d.ID) {
+				state = "open"
+			} else if !closed {
+				continue // a Codex that does not know includedThreadIds
+			}
+		}
+		sessions = append(sessions, session{id: d.ID, title: firstOf(d.Name, d.Preview), dir: d.Cwd, state: state, updated: time.Unix(d.UpdatedAt, 0)})
+	}
+	return sessions, nil
+}
+
+// takeCodexMessages removes and returns the agentmsg messages that wait in the
+// session's Codex queue, oldest first, like takeMessages. Other queued input
+// is the user's and stays. Codex delivers what is left when the turn ends, and
+// reports deleted=false for an item it has already delivered.
+func takeCodexMessages(ctx context.Context, id string, maxChars int) (messages []string, more bool, err error) {
+	server, err := startCodexServer(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	defer server.close()
+	return takeQueued(server.call, id, maxChars)
+}
+
+func takeQueued(call func(method string, params, result any) error, id string, maxChars int) (messages []string, more bool, err error) {
+	type item struct{ id, text string }
+	var items []item
+	for cursor := ""; ; {
+		params := map[string]any{"threadId": id}
+		if cursor != "" {
+			params["cursor"] = cursor
+		}
+		var page struct {
+			Data []struct {
+				ID    string `json:"id"`
+				Input []struct {
+					Text string `json:"text"`
+				} `json:"input"`
+			} `json:"data"`
+			NextCursor string `json:"nextCursor"`
+		}
+		if err := call("thread/queue/list", params, &page); err != nil {
+			return nil, false, err
+		}
+		for _, d := range page.Data {
+			if len(d.Input) == 1 && strings.HasPrefix(d.Input[0].Text, messageHeader) {
+				items = append(items, item{d.ID, d.Input[0].Text})
+			}
+		}
+		if page.NextCursor == "" || page.NextCursor == cursor {
+			break
+		}
+		cursor = page.NextCursor
+	}
+	used := 0
+	for _, it := range items {
+		n := utf8.RuneCountInString(it.text)
+		if len(messages) > 0 && used+n > maxChars {
+			return messages, true, nil
+		}
+		var reply struct {
+			Deleted bool `json:"deleted"`
+		}
+		if err := call("thread/queue/delete", map[string]any{"threadId": id, "queuedSubmissionId": it.id}, &reply); err != nil {
+			if len(messages) > 0 {
+				return messages, true, nil // already removed, so they must be shown
+			}
+			return nil, false, err
+		}
+		if reply.Deleted {
+			messages = append(messages, it.text)
+			used += n
+		}
+	}
+	return messages, false, nil
+}
+
+// codexServer is a private codex app-server process, asked over stdio.
+type codexServer struct {
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	stdout *bufio.Reader
+	cancel context.CancelFunc
+	lastID int
+}
+
+func startCodexServer(ctx context.Context) (*codexServer, error) {
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	cmd, err := codexCommand(ctx, "app-server")
 	if err != nil {
+		cancel()
 		return nil, err
 	}
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
-	}
+	s := &codexServer{cmd: cmd, cancel: cancel}
 	stdout, err := cmd.StdoutPipe()
+	if err == nil {
+		s.stdout = bufio.NewReader(stdout)
+		s.stdin, err = cmd.StdinPipe()
+	}
+	if err == nil {
+		err = cmd.Start()
+	}
 	if err != nil {
+		cancel()
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
+	// Codex offers the queue methods only to clients that ask for its
+	// experimental API.
+	err = s.call("initialize", map[string]any{
+		"clientInfo":   map[string]string{"name": "agent-tool", "version": "1"},
+		"capabilities": map[string]bool{"experimentalApi": true},
+	}, nil)
+	if err == nil {
+		_, err = io.WriteString(s.stdin, `{"method":"initialized"}`+"\n")
+	}
+	if err != nil {
+		s.close()
 		return nil, err
 	}
-	// Closing stdin ends the server, including the native process under node
-	// that a kill of the direct child would leave behind.
-	defer func() {
-		stdin.Close()
-		_ = cmd.Wait()
-	}()
+	return s, nil
+}
 
-	fmt.Fprintln(stdin, `{"id":1,"method":"initialize","params":{"clientInfo":{"name":"agent-tool","version":"1"}}}`)
-	fmt.Fprintln(stdin, `{"method":"initialized"}`)
-	fmt.Fprintf(stdin, "%s\n", request)
+// close ends the server by closing stdin, which also ends the native process
+// under node that a kill of the direct child would leave behind.
+func (s *codexServer) close() {
+	s.stdin.Close()
+	_ = s.cmd.Wait()
+	s.cancel()
+}
 
-	lines := bufio.NewReader(stdout)
+func (s *codexServer) call(method string, params, result any) error {
+	s.lastID++
+	request, err := json.Marshal(map[string]any{"id": s.lastID, "method": method, "params": params})
+	if err != nil {
+		return err
+	}
+	if _, err := s.stdin.Write(append(request, '\n')); err != nil {
+		return err
+	}
 	for {
-		line, err := lines.ReadBytes('\n')
+		line, err := s.stdout.ReadBytes('\n')
 		if err != nil {
-			return nil, fmt.Errorf("codex app-server ended without a session list: %w", err)
+			return fmt.Errorf("codex app-server ended without answering %s: %w", method, err)
 		}
 		var reply struct {
 			ID     int
+			Method string
 			Error  *struct{ Message string }
-			Result struct {
-				Data []struct {
-					ID        string `json:"id"`
-					Name      string `json:"name"`
-					Preview   string `json:"preview"`
-					Cwd       string `json:"cwd"`
-					UpdatedAt int64  `json:"updatedAt"`
-				}
-			}
+			Result json.RawMessage
 		}
-		// Notifications have other shapes, and only the two replies matter.
-		if json.Unmarshal(line, &reply) != nil || reply.ID == 0 {
+		// Notifications and the server's own requests carry a method.
+		if json.Unmarshal(line, &reply) != nil || reply.Method != "" || reply.ID != s.lastID {
 			continue
 		}
 		if reply.Error != nil {
-			return nil, errors.New(reply.Error.Message)
+			return errors.New(reply.Error.Message)
 		}
-		if reply.ID != 2 {
-			continue
+		if result == nil {
+			return nil
 		}
-		var sessions []session
-		for _, d := range reply.Result.Data {
-			state := ""
-			if known {
-				state = "closed"
-				if slices.Contains(open, d.ID) {
-					state = "open"
-				} else if !closed {
-					continue // a Codex that does not know includedThreadIds
-				}
-			}
-			sessions = append(sessions, session{id: d.ID, title: firstOf(d.Name, d.Preview), dir: d.Cwd, state: state, updated: time.Unix(d.UpdatedAt, 0)})
-		}
-		return sessions, nil
+		return json.Unmarshal(reply.Result, result)
 	}
 }
 

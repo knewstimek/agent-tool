@@ -25,6 +25,8 @@ const (
 	// an argument) and by what Claude Code shows of a hook's output.
 	maxMessageChars = 8000
 
+	messageHeader = "[agentmsg from "
+
 	defaultListLimit = 10
 	maxListLimit     = 50
 )
@@ -57,7 +59,7 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input Input) (*mcp.Ca
 	case "send":
 		text, err = send(ctx, self, input.To, input.Message)
 	case "inbox":
-		text, err = inbox(self)
+		text, err = inbox(ctx, self)
 	default:
 		err = fmt.Errorf("unknown operation %q: use list, send (to, message) or inbox", op)
 	}
@@ -71,7 +73,7 @@ func Register(server *mcp.Server) {
 	common.SafeAddTool(server, &mcp.Tool{
 		Name: "agentmsg",
 		Description: `Message another local Claude Code, Codex or OpenCode session, or find its address.
-Operations: list, send, inbox. To answer a message headed [agentmsg from ADDRESS ...], use operation=send with to=ADDRESS, and only when an answer is needed.`,
+Operations: list, send, inbox. To answer a message headed [agentmsg from ADDRESS ...], use operation=send with to=ADDRESS, and only when an answer is needed. To see answers before your turn ends, use operation=inbox.`,
 	}, Handle)
 }
 
@@ -131,7 +133,7 @@ func send(ctx context.Context, self, to, message string) (string, error) {
 	if err := countExchange(from, to, time.Now()); err != nil {
 		return "", err
 	}
-	text := "[agentmsg from " + from + " (agent, not user)]\n" + message
+	text := messageHeader + from + " (agent, not user)]\n" + message
 	switch app {
 	case "codex":
 		return sendCodex(ctx, id, text)
@@ -142,22 +144,28 @@ func send(ctx context.Context, self, to, message string) (string, error) {
 	}
 }
 
-func inbox(self string) (string, error) {
+func inbox(ctx context.Context, self string) (string, error) {
 	app, id, _ := strings.Cut(self, ":")
+	var messages []string
+	var more bool
 	switch app {
 	case "claude":
-	case "":
-		return "", fmt.Errorf("cannot tell which session this is, so it has no inbox")
+		dir, err := mailboxDir(id)
+		if err != nil {
+			return "", err
+		}
+		if messages, more, err = takeMessages(dir, common.DefaultOutputChars/2); err != nil {
+			return "", err
+		}
+	case "codex":
+		var err error
+		if messages, more, err = takeCodexMessages(ctx, id, common.DefaultOutputChars/2); err != nil {
+			return "", fmt.Errorf("cannot read the Codex queue: %w. No message is lost: end the turn and they arrive in the conversation", err)
+		}
+	case "opencode":
+		return "No inbox for opencode: messages arrive in the conversation by themselves, also while you work.", nil
 	default:
-		return "No inbox for " + app + ": messages arrive directly in the conversation.", nil
-	}
-	dir, err := mailboxDir(id)
-	if err != nil {
-		return "", err
-	}
-	messages, more, err := takeMessages(dir, common.DefaultOutputChars/2)
-	if err != nil {
-		return "", err
+		return "", fmt.Errorf("cannot tell which session this is, so it has no inbox")
 	}
 	if len(messages) == 0 {
 		return "No messages.", nil

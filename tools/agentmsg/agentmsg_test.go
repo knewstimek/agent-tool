@@ -124,10 +124,10 @@ func TestClaudeDelivery(t *testing.T) {
 	if _, err = send(t.Context(), "codex:a", "claude:"+id, "by hand"); err != nil {
 		t.Fatal(err)
 	}
-	if text, err = inbox("claude:" + id); err != nil || !strings.Contains(text, "by hand") {
+	if text, err = inbox(t.Context(), "claude:"+id); err != nil || !strings.Contains(text, "by hand") {
 		t.Fatalf("inbox: %q %v", text, err)
 	}
-	if text, _ = inbox("claude:" + id); text != "No messages." {
+	if text, _ = inbox(t.Context(), "claude:"+id); text != "No messages." {
 		t.Fatalf("inbox returned a message twice: %q", text)
 	}
 }
@@ -173,6 +173,63 @@ func TestTakeMessagesPages(t *testing.T) {
 	rest, more, err := takeMessages(dir, 1)
 	if err != nil || more || strings.Join(rest, ",") != "cccc" {
 		t.Fatalf("an oversized message must still be returned: %v %v %v", rest, more, err)
+	}
+}
+
+func TestTakeQueued(t *testing.T) {
+	type entry struct{ id, text string }
+	queue := []entry{{"1", messageHeader + "claude:a (agent, not user)]\nfirst"}, {"2", "typed by the user"},
+		{"3", messageHeader + "claude:b (agent, not user)]\ndelivered meanwhile"}, {"4", messageHeader + "claude:b (agent, not user)]\nlast"}}
+	var deleted []string
+	failDelete := ""
+	call := func(method string, params, result any) error {
+		p := params.(map[string]any)
+		if p["threadId"] != "t1" {
+			t.Errorf("%s for thread %v", method, p["threadId"])
+		}
+		reply := map[string]any{}
+		switch method {
+		case "thread/queue/list": // two entries per page
+			start := 0
+			if p["cursor"] != nil {
+				start = 2
+			} else {
+				reply["nextCursor"] = "page2"
+			}
+			var data []any
+			for _, e := range queue[start : start+2] {
+				data = append(data, map[string]any{"id": e.id, "input": []any{map[string]any{"type": "text", "text": e.text}}})
+			}
+			reply["data"] = data
+		case "thread/queue/delete":
+			id := p["queuedSubmissionId"].(string)
+			if id == failDelete {
+				return fmt.Errorf("no such method")
+			}
+			deleted = append(deleted, id)
+			reply["deleted"] = id != "3"
+		}
+		data, _ := json.Marshal(reply)
+		return json.Unmarshal(data, result)
+	}
+
+	messages, more, err := takeQueued(call, "t1", 1000)
+	if got := strings.Join(messages, "|"); err != nil || more || !strings.Contains(got, "first|") || !strings.HasSuffix(got, "last") || len(messages) != 2 {
+		t.Errorf("messages = %q, %v, %v", messages, more, err)
+	}
+	if got := strings.Join(deleted, ","); got != "1,3,4" {
+		t.Errorf("deleted %s: the user's own input must stay queued", got)
+	}
+	if messages, more, err = takeQueued(call, "t1", 1); err != nil || !more || len(messages) != 1 {
+		t.Errorf("page = %q, %v, %v", messages, more, err)
+	}
+	failDelete = "4"
+	if messages, more, err = takeQueued(call, "t1", 1000); err != nil || !more || len(messages) != 1 {
+		t.Errorf("removed messages were dropped on a later failure: %q, %v, %v", messages, more, err)
+	}
+	failDelete = "1"
+	if messages, _, err = takeQueued(call, "t1", 1000); err == nil || len(messages) != 0 {
+		t.Errorf("failure hidden: %q, %v", messages, err)
 	}
 }
 

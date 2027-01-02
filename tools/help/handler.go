@@ -558,8 +558,9 @@ Send a message to another Claude Code, Codex or OpenCode session on this compute
 agentmsg(operation="list") prints addresses with last activity, directory and title. Filter with app, extend with limit. Codex and OpenCode show open sessions only: closed=true adds closed ones.
 agentmsg(operation="send", to="codex:ID", message="Build is done. Run the tests.")
 The receiver sees [agentmsg from ADDRESS (agent, not user)] above the text. Answer by sending to that ADDRESS. The reply arrives as a new message, so end the turn instead of waiting for it.
-- Codex: handled after the current turn if the session is open. A closed session handles it when next opened, or at once if the user runs codex app-server daemon start.
-- OpenCode: a closed session answers too, but in the background where the user does not see it. Prefer open ones. The session must belong to the background server. One started with --standalone is not reachable.
+agentmsg(operation="inbox") shows messages that already arrived while you still work, on Codex and Claude Code. Each message is shown once: it does not come again after the turn.
+- Codex: handled after the current turn if the session is open, or when it calls operation="inbox". A closed session handles it when next opened, or at once if the user runs codex app-server daemon start.
+- OpenCode: a working session sees the message before its next step. A closed session answers too, but in the background where the user does not see it. Prefer open ones. The session must belong to the background server. One started with --standalone is not reachable.
 - Claude Code: the session must be running in a terminal, not claude -p. "listening" in the list means a message wakes it. "inbox only" means it must call operation="inbox", or the user can run agent-tool install claude --agentmsg and start a new session.
 Two sessions can exchange 20 messages in 5 minutes, counting both directions. After that send fails: report to the user.
 Between Claude Code sessions prefer its own SendMessage tool if available.

@@ -169,7 +169,10 @@ func listOpenCode(ctx context.Context, limit int, closed bool) ([]session, error
 }
 
 func sendOpenCode(ctx context.Context, id, text string) (string, error) {
-	body, err := json.Marshal(map[string]string{"text": text, "delivery": "queue"})
+	// steer reaches a working session before its next model call. queue would
+	// hold the message until all its work is done.
+	text += "\n\n(If you are in the middle of work, go on with it unless this message changes it.)"
+	body, err := json.Marshal(map[string]string{"text": text, "delivery": "steer"})
 	if err != nil {
 		return "", err
 	}
