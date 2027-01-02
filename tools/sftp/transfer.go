@@ -211,6 +211,8 @@ func startAsyncDownload(ctx context.Context, input SFTPInput) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("SSH connection failed: %s", ssh.SanitizeError(err, sshInput))
 	}
+	release := ssh.HoldClient(sshClient)
+	defer release()
 
 	sftpClient, err := gosftp.NewClient(sshClient)
 	if err != nil {
@@ -231,8 +233,6 @@ func startAsyncDownload(ctx context.Context, input SFTPInput) (string, error) {
 	if remoteInfo.Size() > maxTransferSize {
 		return "", fmt.Errorf("file too large: %s (max %s)", formatSize(remoteInfo.Size()), formatSize(maxTransferSize))
 	}
-
-	ssh.TouchClientFor(sshInput)
 
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -274,6 +274,9 @@ func runAsyncUpload(ctx context.Context, entry *transferEntry, input SFTPInput) 
 		entry.mu.Unlock()
 		return
 	}
+	// Held for the whole transfer; a long upload must not lose its connection to the idle timeout.
+	release := ssh.HoldClient(sshClient)
+	defer release()
 
 	sftpClient, err := gosftp.NewClient(sshClient)
 	if err != nil {
@@ -343,7 +346,6 @@ func runAsyncUpload(ctx context.Context, entry *transferEntry, input SFTPInput) 
 		entry.Status = "completed"
 	}
 
-	ssh.TouchClientFor(sshInput)
 }
 
 // runAsyncDownload performs the actual download in a background goroutine.
@@ -361,6 +363,8 @@ func runAsyncDownload(ctx context.Context, entry *transferEntry, input SFTPInput
 		entry.mu.Unlock()
 		return
 	}
+	release := ssh.HoldClient(sshClient)
+	defer release()
 
 	sftpClient, err := gosftp.NewClient(sshClient)
 	if err != nil {
@@ -445,7 +449,6 @@ func runAsyncDownload(ctx context.Context, entry *transferEntry, input SFTPInput
 		entry.Status = "completed"
 	}
 
-	ssh.TouchClientFor(sshInput)
 }
 
 // copyWithCancel copies from src to dst, checking for context cancellation periodically.

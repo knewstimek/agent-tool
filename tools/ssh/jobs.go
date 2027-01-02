@@ -51,7 +51,11 @@ func startSSHJobPreparedForContext(ctx context.Context, client *gossh.Client, co
 	job.SetRenderer(renderSSHJob)
 	common.RegisterJob(job)
 
+	// The job uses the connection after the starting call returns. Released
+	// only after the job finishes, so the idle timeout never sees it as idle.
+	release := HoldClient(client)
 	go func() {
+		defer release()
 		err := session.Run(command)
 		exitCode := 0
 		completionErr := err

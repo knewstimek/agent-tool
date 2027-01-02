@@ -16,11 +16,9 @@ import (
 	gossh "golang.org/x/crypto/ssh"
 )
 
-const (
-	defaultIdleTimeout = 30 * time.Minute
-	maxSessions        = 20
-	reaperInterval     = 60 * time.Second
-)
+// maxSessions caps pooled connections per process. At the cap, the least
+// recently used connection that nothing is using is evicted.
+const maxSessions = 20
 
 type sessionEntry struct {
 	client      *gossh.Client
@@ -30,10 +28,17 @@ type sessionEntry struct {
 	createdAt   time.Time
 	lastUsed    time.Time
 	owner       *mcp.ServerSession
+	// busy counts operations (commands, jobs, transfers) using client, guarded
+	// by sessionPool.mu. A busy entry is never idle-closed or evicted.
+	busy      int
+	idleTimer *time.Timer // nil until an idle timeout is set
 }
 
 // close releases all resources held by this session entry.
 func (e *sessionEntry) close() {
+	if e.idleTimer != nil {
+		e.idleTimer.Stop()
+	}
 	e.client.Close()
 	if e.agentConn != nil {
 		e.agentConn.Close()
@@ -52,15 +57,12 @@ type dialResult struct {
 
 type sessionPool struct {
 	mu       sync.Mutex
+	idle     time.Duration // zero keeps unused connections open
 	sessions map[string]*sessionEntry
 }
 
 var pool = &sessionPool{
 	sessions: make(map[string]*sessionEntry),
-}
-
-func init() {
-	go pool.reaper()
 }
 
 // sessionKey includes every connection-semantic option. Secrets are hashed so
@@ -88,6 +90,9 @@ func (p *sessionPool) getOrCreate(owner *mcp.ServerSession, key string, dialFn f
 	// Check existing session
 	if entry, ok := p.sessions[key]; ok {
 		client := entry.client
+		// Touch before the keepalive so the idle timer cannot close a connection
+		// that is being reused.
+		p.touchLocked(entry)
 		p.mu.Unlock()
 
 		// Keepalive check WITHOUT holding the lock — prevents a slow or
@@ -98,7 +103,6 @@ func (p *sessionPool) getOrCreate(owner *mcp.ServerSession, key string, dialFn f
 			// Re-verify entry wasn't replaced/removed while unlocked.
 			// If another goroutine closed this client, we must not return it.
 			if e, ok := p.sessions[key]; ok && e.client == client {
-				e.lastUsed = time.Now()
 				p.mu.Unlock()
 				return client, false, nil
 			}
@@ -138,7 +142,7 @@ func (p *sessionPool) getOrCreate(owner *mcp.ServerSession, key string, dialFn f
 		if dr.jumpCleanup != nil {
 			dr.jumpCleanup()
 		}
-		entry.lastUsed = time.Now()
+		p.touchLocked(entry)
 		return entry.client, false, nil
 	}
 
@@ -147,12 +151,12 @@ func (p *sessionPool) getOrCreate(owner *mcp.ServerSession, key string, dialFn f
 		if !p.evictOldestLocked(owner) {
 			discarded := sessionEntry{client: dr.client, agentConn: dr.agentConn, jumpCleanup: dr.jumpCleanup}
 			discarded.close()
-			return nil, false, fmt.Errorf("SSH connection capacity reached; disconnect an owned connection before retrying")
+			return nil, false, fmt.Errorf("SSH connection capacity reached; disconnect an owned connection, or wait for its running command, job or transfer to finish, then retry")
 		}
 	}
 
 	now := time.Now()
-	p.sessions[key] = &sessionEntry{
+	entry := &sessionEntry{
 		client:      dr.client,
 		agentConn:   dr.agentConn,
 		jumpCleanup: dr.jumpCleanup,
@@ -161,6 +165,8 @@ func (p *sessionPool) getOrCreate(owner *mcp.ServerSession, key string, dialFn f
 		lastUsed:    now,
 		owner:       owner,
 	}
+	p.sessions[key] = entry
+	p.armIdleLocked(entry)
 
 	return dr.client, true, nil
 }
@@ -185,22 +191,91 @@ func (p *sessionPool) removeIfClient(key string, expected *gossh.Client) bool {
 	return true
 }
 
-// reaper periodically removes idle sessions.
-func (p *sessionPool) reaper() {
-	ticker := time.NewTicker(reaperInterval)
-	defer ticker.Stop()
-
-	for range ticker.C {
-		p.mu.Lock()
-		now := time.Now()
-		for key, entry := range p.sessions {
-			if now.Sub(entry.lastUsed) > defaultIdleTimeout {
-				entry.close()
-				delete(p.sessions, key)
-			}
+// armIdleLocked starts or restarts an entry's idle timer. With no idle timeout
+// there is no timer, so nothing runs in the background. Must hold p.mu.
+func (p *sessionPool) armIdleLocked(e *sessionEntry) {
+	if p.idle <= 0 {
+		if e.idleTimer != nil {
+			e.idleTimer.Stop()
 		}
-		p.mu.Unlock()
+		return
 	}
+	if e.idleTimer == nil {
+		e.idleTimer = time.AfterFunc(p.idle, func() { p.expire(e) })
+		return
+	}
+	e.idleTimer.Reset(p.idle)
+}
+
+// touchLocked records a use and restarts the idle countdown. Must hold p.mu.
+func (p *sessionPool) touchLocked(e *sessionEntry) {
+	e.lastUsed = time.Now()
+	p.armIdleLocked(e)
+}
+
+// expire closes an entry that has been unused for the idle timeout. A busy
+// entry is skipped here; its release restarts the countdown.
+func (p *sessionPool) expire(e *sessionEntry) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.idle <= 0 || e.busy > 0 || p.sessions[e.key] != e {
+		return
+	}
+	if rest := p.idle - time.Since(e.lastUsed); rest > 0 {
+		e.idleTimer.Reset(rest)
+		return
+	}
+	e.close()
+	delete(p.sessions, e.key)
+}
+
+// hold marks the entry that owns client as busy. The returned func must be
+// called exactly once.
+func (p *sessionPool) hold(client *gossh.Client) func() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, e := range p.sessions {
+		if e.client == client {
+			e.busy++
+			return func() { p.release(e) }
+		}
+	}
+	return func() {}
+}
+
+func (p *sessionPool) release(e *sessionEntry) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e.busy--
+	if p.sessions[e.key] == e {
+		p.touchLocked(e)
+	}
+}
+
+// HoldClient keeps a pooled connection from being idle-closed or evicted until
+// the returned func is called. Wrap every operation on a pooled client with it;
+// the release also counts as use.
+func HoldClient(client *gossh.Client) func() {
+	return pool.hold(client)
+}
+
+// SetIdleTimeout closes pooled connections unused for d. Zero keeps them open
+// until disconnect=true or agent-tool exits, which is the default. It applies
+// to connections already pooled.
+func SetIdleTimeout(d time.Duration) {
+	pool.mu.Lock()
+	defer pool.mu.Unlock()
+	pool.idle = d
+	for _, e := range pool.sessions {
+		pool.armIdleLocked(e)
+	}
+}
+
+// IdleTimeout returns the current idle timeout. Zero means connections stay open.
+func IdleTimeout() time.Duration {
+	pool.mu.Lock()
+	defer pool.mu.Unlock()
+	return pool.idle
 }
 
 // GetClient returns a pooled SSH client for the given input, creating a new
@@ -267,38 +342,14 @@ func RemoveBrokenClient(input SSHInput, client *gossh.Client) bool {
 	return pool.removeIfClient(sessionKey(input), client)
 }
 
-// TouchClient only updates legacy nil-owner connections.
-func TouchClient(host string, port int, user string) {
-	prefix := fmt.Sprintf("%s:%d:%s:", host, port, user)
-	pool.mu.Lock()
-	defer pool.mu.Unlock()
-	for key, entry := range pool.sessions {
-		if entry.owner == nil && strings.HasPrefix(key, prefix) {
-			entry.lastUsed = time.Now()
-		}
-	}
-}
-
-// TouchClientFor updates only this MCP owner's exact pooled connection.
-func TouchClientFor(input SSHInput) {
-	if err := validateInput(&input); err != nil {
-		return
-	}
-	pool.mu.Lock()
-	defer pool.mu.Unlock()
-	if entry := pool.sessions[sessionKey(input)]; entry != nil {
-		entry.lastUsed = time.Now()
-	}
-}
-
-// evictOldestLocked removes only this owner's least recently used session.
-// Must be called with p.mu held.
+// evictOldestLocked removes this owner's least recently used session that is
+// not busy. Must be called with p.mu held.
 func (p *sessionPool) evictOldestLocked(owner *mcp.ServerSession) bool {
 	var oldestKey string
 	var oldestTime time.Time
 
 	for key, entry := range p.sessions {
-		if entry.owner != owner {
+		if entry.owner != owner || entry.busy > 0 {
 			continue
 		}
 		if oldestKey == "" || entry.lastUsed.Before(oldestTime) {

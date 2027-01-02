@@ -563,6 +563,7 @@ DSA 키는 지원하지 않습니다. 변환은 키 종류를 바꾸지 않으�
 | `allow_mysql_private` | mysql 및 sql 도구의 사설 IP 접근 허용 | `true` |
 | `allow_redis_private` | redis·broker 도구의 사설 IP 접근 허용 | `true` |
 | `allow_ssh_private` | ssh·sftp·smb 도구의 사설 IP 접근 허용 | `true` |
+| `ssh_idle_timeout_sec` | N초 동안 쓰이지 않은 풀링된 SSH 연결을 닫음. 0이면 유지. 실행 중인 job과 전송은 유휴로 보지 않음 | `0` |
 | `enable_doh` | DNS over HTTPS 글로벌 활성화 (webfetch/download/httpreq/dnslookup) | `true` |
 | `enable_ech` | Encrypted Client Hello 글로벌 활성화 (webfetch/download/httpreq) | `true` |
 

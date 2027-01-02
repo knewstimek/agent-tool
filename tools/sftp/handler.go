@@ -205,6 +205,8 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input SFTPInput) (*mc
 	if err != nil {
 		return errorResult(fmt.Sprintf("SSH connection failed: %s", ssh.SanitizeError(err, sshInput)))
 	}
+	release := ssh.HoldClient(sshClient)
+	defer release()
 
 	// Create SFTP client
 	sftpClient, err := gosftp.NewClient(sshClient)
@@ -249,9 +251,6 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input SFTPInput) (*mc
 		}
 		return errorResult(fmt.Sprintf("%s failed: %v", op, err))
 	}
-
-	// Update session lastUsed
-	ssh.TouchClientFor(sshInput)
 
 	// Format output
 	var sb strings.Builder

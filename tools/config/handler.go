@@ -6,8 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"agent-tool/common"
+	"agent-tool/tools/ssh"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -22,6 +24,7 @@ type ConfigInput struct {
 	AllowMySQLPrivate *bool `json:"allow_mysql_private,omitempty" jsonschema:"Allow mysql tool to access private IPs. Default: true. Cloud metadata IPs always blocked"`
 	AllowRedisPrivate *bool `json:"allow_redis_private,omitempty" jsonschema:"Allow redis and broker to access private IPs. Default: true. Cloud metadata IPs always blocked"`
 	AllowSSHPrivate   *bool `json:"allow_ssh_private,omitempty" jsonschema:"Allow ssh, sftp and smb to access private IPs. Default: true. Cloud metadata IPs always blocked"`
+	SSHIdleTimeoutSec *int  `json:"ssh_idle_timeout_sec,omitempty" jsonschema:"Close pooled SSH connections after this many idle seconds. 0 keeps them open until disconnect or agent-tool exits. Default: 0. A running job or transfer is never idle"`
 	EnableDoH         *bool `json:"enable_doh,omitempty" jsonschema:"Enable DNS over HTTPS globally for download/httpreq/netcheck dns. Default: true. Per-request no_doh/use_doh can still override"`
 	EnableECH         *bool `json:"enable_ech,omitempty" jsonschema:"Enable Encrypted Client Hello globally for download/httpreq. Default: true. Per-request no_ech can still override"`
 }
@@ -32,6 +35,14 @@ type ConfigOutput struct {
 
 // Handle changes agent-tool configuration at runtime.
 func Handle(ctx context.Context, req *mcp.CallToolRequest, input ConfigInput) (*mcp.CallToolResult, ConfigOutput, error) {
+	// Checked before anything is applied so a rejected call changes nothing.
+	if input.SSHIdleTimeoutSec != nil && *input.SSHIdleTimeoutSec < 0 {
+		msg := "ssh_idle_timeout_sec must be 0 (keep open) or a positive number of seconds"
+		return &mcp.CallToolResult{
+			Content: []mcp.Content{&mcp.TextContent{Text: msg}},
+			IsError: true,
+		}, ConfigOutput{Result: msg}, nil
+	}
 	changes := []string{}
 
 	// Handle fallback_encoding
@@ -136,6 +147,13 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input ConfigInput) (*
 		changes = append(changes, fmt.Sprintf("allow_ssh_private: %v → %v", old, *input.AllowSSHPrivate))
 	}
 
+	// Handle ssh_idle_timeout_sec
+	if input.SSHIdleTimeoutSec != nil {
+		old := ssh.IdleTimeout() / time.Second
+		ssh.SetIdleTimeout(time.Duration(*input.SSHIdleTimeoutSec) * time.Second)
+		changes = append(changes, fmt.Sprintf("ssh_idle_timeout_sec: %d -> %d", old, *input.SSHIdleTimeoutSec))
+	}
+
 	// Handle enable_doh
 	if input.EnableDoH != nil {
 		old := common.GetEnableDoH()
@@ -156,10 +174,10 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input ConfigInput) (*
 		if wsDisplay == "" {
 			wsDisplay = "(not set, using cwd)"
 		}
-		msg := fmt.Sprintf("Current configuration:\n- fallback_encoding: %s\n- encoding_warnings: %v\n- max_file_size_mb: %d\n- allow_symlinks: %v\n- workspace: %s\n- allow_http_private: %v\n- allow_mysql_private: %v\n- allow_redis_private: %v\n- allow_ssh_private: %v\n- enable_doh: %v\n- enable_ech: %v",
+		msg := fmt.Sprintf("Current configuration:\n- fallback_encoding: %s\n- encoding_warnings: %v\n- max_file_size_mb: %d\n- allow_symlinks: %v\n- workspace: %s\n- allow_http_private: %v\n- allow_mysql_private: %v\n- allow_redis_private: %v\n- allow_ssh_private: %v\n- ssh_idle_timeout_sec: %d\n- enable_doh: %v\n- enable_ech: %v",
 			common.GetFallbackEncoding(), common.GetEncodingWarnings(), common.GetMaxFileSize()/(1024*1024), common.GetAllowSymlinks(), wsDisplay,
 			common.GetAllowHTTPPrivate(), common.GetAllowMySQLPrivate(), common.GetAllowRedisPrivate(), common.GetAllowSSHPrivate(),
-			common.GetEnableDoH(), common.GetEnableECH())
+			ssh.IdleTimeout()/time.Second, common.GetEnableDoH(), common.GetEnableECH())
 		return &mcp.CallToolResult{
 			Content: []mcp.Content{&mcp.TextContent{Text: msg}},
 		}, ConfigOutput{Result: msg}, nil

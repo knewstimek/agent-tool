@@ -3,7 +3,6 @@ package ssh
 import (
 	"fmt"
 	"testing"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	gossh "golang.org/x/crypto/ssh"
@@ -16,7 +15,7 @@ type auditPoolConn struct {
 
 func (c *auditPoolConn) Close() error { c.closed = true; return nil }
 
-func TestPoolDisconnectAndTouchCannotCrossMCPSessions(t *testing.T) {
+func TestPoolDisconnectCannotCrossMCPSessions(t *testing.T) {
 	owner, other := &mcp.ServerSession{}, &mcp.ServerSession{}
 	input := WithConnectionSession(SSHInput{Host: "pool-audit.invalid", User: "builder"}, owner)
 	if err := validateInput(&input); err != nil {
@@ -28,9 +27,8 @@ func TestPoolDisconnectAndTouchCannotCrossMCPSessions(t *testing.T) {
 		t.Fatal("pool key omitted the MCP owner")
 	}
 	conn := &auditPoolConn{}
-	before := time.Unix(1, 0)
 	pool.mu.Lock()
-	pool.sessions[key] = &sessionEntry{client: &gossh.Client{Conn: conn}, owner: owner, lastUsed: before}
+	pool.sessions[key] = &sessionEntry{client: &gossh.Client{Conn: conn}, owner: owner}
 	pool.mu.Unlock()
 	t.Cleanup(func() { pool.remove(key) })
 	if RemoveClientFor(foreign) || conn.closed {
@@ -38,14 +36,6 @@ func TestPoolDisconnectAndTouchCannotCrossMCPSessions(t *testing.T) {
 	}
 	if RemoveClient(input.Host, input.PortInt, input.User) || conn.closed {
 		t.Fatal("legacy disconnect bypassed MCP ownership")
-	}
-	TouchClientFor(foreign)
-	TouchClient(input.Host, input.PortInt, input.User)
-	pool.mu.Lock()
-	unchanged := pool.sessions[key].lastUsed.Equal(before)
-	pool.mu.Unlock()
-	if !unchanged {
-		t.Fatal("foreign touch changed an owned connection")
 	}
 	if !RemoveClientFor(input) || !conn.closed {
 		t.Fatal("owner could not disconnect")

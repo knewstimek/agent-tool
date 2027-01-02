@@ -385,7 +385,7 @@ Use output_view=raw to keep repeated diagnostics or retrieve raw_output_id via t
 
 ## ssh
 Run remote commands or manage SSH tunnels. Use profile_search for a profile or reuse connection_id for commands.
-Connections expire after 30 idle minutes. Use jump_host for a bastion.
+Connections stay open until disconnect=true or agent-tool exits. set_config ssh_idle_timeout_sec closes unused ones; a running job or transfer is never idle. Use jump_host for a bastion.
 Use operation=tunnel_open with connection_profile, mode and targets (array of host:port strings). Select a strict or tofu profile.
 local listens on local loopback and remote requests loopback on the SSH server. Supply one target. Check the server GatewayPorts policy before using remote.
 dynamic runs local SOCKS5 CONNECT for up to 32 listed targets. Destinations resolve on the AgentTool host.
@@ -626,6 +626,7 @@ Use topic="analyze/<operation>" for one guide. Use "analyze" to find an operatio
 Change agent-tool runtime configuration.
 Supports: fallback_encoding, encoding_warnings, max_file_size_mb, allow_symlinks, workspace.
 SSRF policy: allow_http_private (default false), allow_mysql_private, allow_redis_private, allow_ssh_private (default true). Private includes 100.64.0.0/10 (Tailscale, carrier NAT).
+SSH pool: ssh_idle_timeout_sec (default 0 keeps pooled connections open; N closes one after N unused seconds).
 Network: enable_doh (DNS over HTTPS, default true), enable_ech (Encrypted Client Hello, default true).
 Call with no arguments to view current config.`
 }

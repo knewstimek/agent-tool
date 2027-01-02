@@ -178,6 +178,10 @@ func Handle(ctx context.Context, req *mcp.CallToolRequest, input SSHInput) (*mcp
 	if err != nil {
 		return errorResult(fmt.Sprintf("SSH connection failed: %s", sanitizeError(err, input)))
 	}
+	// Held for the whole call so an idle timeout cannot close the connection
+	// while preparation or a command is still using it.
+	release := HoldClient(client)
+	defer release()
 	timeout := time.Duration(input.TimeoutSecInt) * time.Second
 	execCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

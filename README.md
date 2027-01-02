@@ -599,6 +599,7 @@ Agents can change settings at runtime via `set_config` without restarting:
 | `allow_mysql_private` | Allow mysql and sql to access private IPs | `true` |
 | `allow_redis_private` | Allow redis and broker to access private IPs | `true` |
 | `allow_ssh_private` | Allow ssh, sftp and smb to access private IPs | `true` |
+| `ssh_idle_timeout_sec` | Close pooled SSH connections unused for N seconds. 0 keeps them open. Running jobs and transfers are never idle | `0` |
 | `enable_doh` | Enable DNS over HTTPS globally (webfetch/download/httpreq/dnslookup) | `true` |
 | `enable_ech` | Enable Encrypted Client Hello globally (webfetch/download/httpreq) | `true` |
 
